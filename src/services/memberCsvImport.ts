@@ -1,3 +1,4 @@
+import { CANONICAL_ROLES } from '../config/userRoles';
 import {memberStateWrite} from './memberHistoryWrite';
 import { randomBytes } from 'crypto';
 import { AdminCreateUserCommand, AdminGetUserCommand, AdminDeleteUserCommand } from '@aws-sdk/client-cognito-identity-provider';
@@ -10,7 +11,7 @@ import {recordInvitationMilestone} from './intelligenceInvitation';
 export const IMPORT_INVITATIONS_FLAG = 'system.saas_member_import_invitations';
 const text = (value: unknown) => String(value ?? '').trim();
 const normalized = (value: unknown) => text(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const ranks = ['MEMBER', 'VOLUNTEER', 'LEADER', 'TREASURER', 'ADMIN', 'PASTOR', 'SUPERADMIN'];
+const ranks = CANONICAL_ROLES as readonly string[];
 
 // Resolve only against records already fetched within the authenticated organization.
 export function resolveImportRecord(records: any[], value: unknown, kind: string) {

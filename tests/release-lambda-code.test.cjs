@@ -1,7 +1,18 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
-const { configurationHash } = require('../scripts/release-lambda-code.cjs');
+const { configurationHash, allowedCodeTarget } = require('../scripts/release-lambda-code.cjs');
+
+test('code-only worker scope pins exact production names and handlers', () => {
+  assert.equal(allowedCodeTarget('faith-hub-intelligence-reports-production', 'src/functions/intelligenceReports.intelligenceReportsWorker'), true);
+  assert.equal(allowedCodeTarget('faith-hub-intelligence-schedules-production', 'src/functions/intelligence.dispatchScheduledReports'), true);
+  for (const [name, handler] of [
+    ['faith-hub-intelligence-reports-production', 'src/functions/members.update'],
+    ['faith-hub-intelligence-reports-staging', 'src/functions/intelligenceReports.intelligenceReportsWorker'],
+    ['unrelated-production', 'src/functions/intelligence.dispatchScheduledReports'],
+    ['toString', 'src/functions/intelligenceReports.intelligenceReportsWorker']
+  ]) assert.equal(allowedCodeTarget(name, handler), false);
+});
 
 test('code-only release detects configuration drift without exposing environment values', () => {
   const baseline = { Handler: 'src/functions/financial.handler', Runtime: 'nodejs22.x', Environment: { Variables: { DB_HOST: 'private.example', TOKEN: 'private-value' } }, Role: 'existing-role' };

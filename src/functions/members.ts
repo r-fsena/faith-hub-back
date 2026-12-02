@@ -1,3 +1,4 @@
+import { CANONICAL_ROLES } from '../config/userRoles';
 import {memberStateWrite} from '../services/memberHistoryWrite';
 import { importMemberRows } from '../services/memberCsvImport';
 import { getVerifiedClaims } from '../services/tokenVerifier';
@@ -68,7 +69,7 @@ export const invite: APIGatewayProxyHandlerV2 = async (event) => {
     const orgValue = tenantCheck.effectiveOrgId;
 
     const requestedRole = normalizeRole(role || 'MEMBER');
-    const rank = ['MEMBER', 'VOLUNTEER', 'LEADER', 'TREASURER', 'ADMIN', 'PASTOR', 'SUPERADMIN'];
+    const rank = CANONICAL_ROLES as readonly string[];
     if (!rank.includes(requestedRole) || (!auth.user.isSuperAdmin && (requestedRole === 'SUPERADMIN' || rank.indexOf(requestedRole) > rank.indexOf(auth.user.role)))) {
       return { statusCode: 403, headers, body: JSON.stringify({ error: 'Sem permissão para conceder este papel' }) };
     }
@@ -233,7 +234,7 @@ export const updateStatus: APIGatewayProxyHandlerV2 = async (event) => {
 
     const statusScope=await intelligenceScope(event as any,auth.user);if('statusCode' in statusScope)return statusScope;
     if(statusScope.campusIds&&!statusScope.campusIds.includes(memberRows[0].campus_id||'campus_sede'))return {statusCode:403,headers,body:JSON.stringify({error:'Perfil fora das suas unidades.'})};
-    const targetRank=['MEMBER','VOLUNTEER','LEADER','TREASURER','ADMIN','PASTOR','SUPERADMIN'];
+    const targetRank=CANONICAL_ROLES as readonly string[];
     if(!auth.user.isSuperAdmin&&targetRank.indexOf(normalizeRole(memberRows[0].role))>targetRank.indexOf(auth.user.role))return {statusCode:403,headers,body:JSON.stringify({error:'Sem permissão para alterar este perfil.'})};
     const targetOrgId = memberRows[0].organization_id;
     // Master admins/Superadmins can manage any member, including other master users
@@ -579,7 +580,7 @@ export const update: APIGatewayProxyHandlerV2 = async (event) => {
 
     const targetMemberId = existingRows[0].id;
     const targetRole = normalizeRole(existingRows[0].role);
-    const ranks = ['MEMBER', 'VOLUNTEER', 'LEADER', 'TREASURER', 'ADMIN', 'PASTOR', 'SUPERADMIN'];
+    const ranks = CANONICAL_ROLES as readonly string[];
     if (!auth.user.isSuperAdmin && ranks.indexOf(targetRole) > ranks.indexOf(auth.user.role)) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Sem permissão para alterar este perfil' }) };
     const isSelf = rawId === 'me' || rawId === 'user_me' || auth.user.userId === targetMemberId || (auth.user.email && auth.user.email.toLowerCase() === (existingRows[0].email || '').toLowerCase());
     const isLeadership = ['SUPERADMIN', 'PASTOR', 'ADMIN', 'LEADER'].includes(auth.user.role);
@@ -604,7 +605,7 @@ export const update: APIGatewayProxyHandlerV2 = async (event) => {
     } = body;
 
     const requestedRole = normalizeRole(role || 'MEMBER');
-    const rank = ['MEMBER', 'VOLUNTEER', 'LEADER', 'TREASURER', 'ADMIN', 'PASTOR', 'SUPERADMIN'];
+    const rank = CANONICAL_ROLES as readonly string[];
     if (!rank.includes(requestedRole) || (!auth.user.isSuperAdmin && (requestedRole === 'SUPERADMIN' || rank.indexOf(requestedRole) > rank.indexOf(auth.user.role)))) {
       return { statusCode: 403, headers, body: JSON.stringify({ error: 'Sem permissão para conceder este papel' }) };
     }
@@ -703,6 +704,10 @@ export const update: APIGatewayProxyHandlerV2 = async (event) => {
       action: 'UPDATE_MEMBER_PROFILE',
       resource: 'members',
       resourceId: targetMemberId,
+      details: {
+        ...(role !== undefined ? { role_before: targetRole, role_after: requestedRole } : {}),
+        ...(operational_permissions !== undefined ? { operational_permissions } : {})
+      },
       event: event as any
     });
 

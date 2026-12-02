@@ -11,6 +11,15 @@ const hash = value => crypto.createHash('sha256').update(JSON.stringify(ordered(
 function configurationHash(c) {
   return hash(Object.fromEntries(['Handler','Runtime','Architectures','Role','Timeout','MemorySize','Environment','Layers','VpcConfig','FileSystemConfigs','EphemeralStorage','TracingConfig','DeadLetterConfig','KMSKeyArn','PackageType'].map(k => [k, c[k] ?? null])));
 }
+// Existing private workers also consume the shared role resolver. Pin both name and handler.
+const PRIVATE_WORKERS = Object.freeze({
+  'faith-hub-intelligence-schedules-production': 'src/functions/intelligence.dispatchScheduledReports',
+  'faith-hub-intelligence-reports-production': 'src/functions/intelligenceReports.intelligenceReportsWorker'
+});
+function allowedCodeTarget(name, handler) {
+  return /^faith-hub-backend-(dev|prod)-[A-Za-z0-9]+$/.test(name) ||
+    (Object.hasOwn(PRIVATE_WORKERS, name) && PRIVATE_WORKERS[name] === handler);
+}
 async function main() {
   const args = process.argv.slice(2);
   ensure((args.length === 2 || args.length === 3 && args[2] === '--apply') && args[0] === '--manifest', 'Uso: node scripts/release-lambda-code.cjs --manifest arquivo.json [--apply]');
@@ -27,7 +36,7 @@ async function main() {
   const actor = aws('sts', 'get-caller-identity'); ensure(actor.Account === ACCOUNT, 'Credenciais de outra conta.');
   const cfg = name => aws('lambda', 'get-function-configuration', { FunctionName: name });
   function check(t) {
-    ensure(/^faith-hub-backend-(dev|prod)-[A-Za-z0-9]+$/.test(t.name), 'Função fora do escopo.');
+    ensure(allowedCodeTarget(t.name, t.handler), 'Função fora do escopo.');
     const artifact = build.targets.find(b => b.name === t.name);
     ensure(artifact && artifact.artifact === t.artifact && artifact.artifactSha256 === t.artifactSha256 && artifact.handler === t.handler, 'Artefato fora do build aprovado.');
     const bytes = fs.readFileSync(t.artifact); ensure(bytes.length < 50 * 1024 * 1024 && crypto.createHash('sha256').update(bytes).digest('base64') === t.artifactSha256, 'Checksum do zip divergente.');
@@ -83,5 +92,5 @@ async function main() {
     journal.status = 'CODE_VERIFIED_PENDING_FUNCTIONAL_HOMOLOGATION'; save(); console.log(JSON.stringify({ status: journal.status, functions: journal.functions.length, evidence: dir }));
   } catch (e) { journal.status = 'STOPPED_OR_PARTIAL'; journal.error = e.message; save(); throw e; }
 }
-module.exports = { configurationHash };
+module.exports = { configurationHash, allowedCodeTarget };
 if (require.main === module) main().catch(e => { console.error(e.message); process.exitCode = 1; });
