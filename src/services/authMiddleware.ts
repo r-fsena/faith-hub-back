@@ -1,6 +1,8 @@
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { query, apiResponse } from '../db';
 import { getVerifiedClaims } from './tokenVerifier';
+import { normalizeRole } from '../config/userRoles';
+export { normalizeRole } from '../config/userRoles';
 
 export interface AuthUser {
   userId: string;
@@ -13,12 +15,6 @@ export interface AuthUser {
   isSuperAdmin: boolean;
   trialExpiresAt?: string | null;
   trialPendingStart?: boolean;
-}
-
-export function normalizeRole(role: string): string {
-  const normalized = String(role).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
-  const aliases: Record<string, string> = { 'LIDER DE CELULA': 'LEADER', MEMBRO: 'MEMBER', VISITANTE: 'MEMBER', LIDER: 'LEADER', PASTOR: 'PASTOR', ADMINISTRADOR: 'ADMIN', TESOUREIRO: 'TREASURER', VOLUNTARIO: 'VOLUNTEER', SUPER_ADMIN: 'SUPERADMIN', MASTER_ADMIN: 'SUPERADMIN', MASTER: 'SUPERADMIN', ADMIN_MASTER: 'SUPERADMIN' };
-  return aliases[normalized] || normalized;
 }
 
 export async function getAuthenticatedUser(event: APIGatewayProxyEvent): Promise<AuthUser | null> {

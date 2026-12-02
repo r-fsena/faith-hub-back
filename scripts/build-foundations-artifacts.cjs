@@ -5,7 +5,9 @@ const { execFileSync } = require('node:child_process');
 const esbuild = require('esbuild');
 const { ensure, git } = require('./production-release-policy.cjs');
 const { checkDependencyPolicy } = require('./check-dependency-policy.cjs');
+const { allowedCodeTarget } = require('./release-lambda-code.cjs');
 const affected = new Set([
+  'src/services/authMiddleware.ts', 'src/config/userRoles.ts',
   'src/functions/cellGroups.ts', 'src/functions/financial.ts', 'src/functions/intelligence.ts',
   'src/functions/kids.ts', 'src/functions/events.ts', 'src/functions/intelligenceReports.ts', 'src/functions/members.ts', 'src/functions/secretariatPhase2.ts',
   'src/services/memberCsvImport.ts', 'src/services/planCatalog.ts', 'src/services/planProvisioning.ts',
@@ -20,7 +22,7 @@ async function main() {
   const out = path.resolve(args[3]); ensure(!fs.existsSync(out), 'Não sobrescrever artefatos.'); fs.mkdirSync(out, { recursive: true, mode: 0o700 });
   const inventory = JSON.parse(fs.readFileSync(args[1], 'utf8'));
   const report = { sourceCommit: git(cwd, 'rev-parse', 'HEAD'), builtAt: new Date().toISOString(), targets: [], artifacts: [] };
-  const modules = [...new Set(inventory.filter(f => /^faith-hub-backend-(dev|prod)-/.test(f.name)).map(f => f.handler.slice(0, f.handler.lastIndexOf('.'))))];
+  const modules = [...new Set(inventory.filter(f => allowedCodeTarget(f.name, f.handler)).map(f => f.handler.slice(0, f.handler.lastIndexOf('.'))))];
   for (const moduleName of modules) {
     ensure(/^src\/functions\/[A-Za-z0-9_-]+$/.test(moduleName), 'Handler inesperado: ' + moduleName);
     const entry = moduleName + '.ts'; if (!fs.existsSync(path.join(cwd, entry))) continue;
