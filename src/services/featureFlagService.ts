@@ -7,6 +7,8 @@ export type EnvironmentScope = 'all' | 'development' | 'staging' | 'production';
 
 export const CELL_GROUP_OFFERINGS_FLAG = 'cell_groups.offerings';
 export const CELL_GROUP_OFFERINGS_DESCRIPTION = 'Registro de ofertas nas reuniões dos pequenos grupos';
+export const STUDIO_TWO_LEVEL_FLAG = 'studio.two_level_navigation';
+export const STUDIO_TWO_LEVEL_DESCRIPTION = 'Navegação do Studio em dois níveis com submenus laterais';
 
 export interface FeatureFlagRecord {
   id: string;
@@ -121,6 +123,7 @@ export async function evaluateTenantFlags(
   );
 
   let flagsMap: Record<string, boolean> = {
+    [STUDIO_TWO_LEVEL_FLAG]: false,
     [CELL_GROUP_OFFERINGS_FLAG]: false,
     'system.saas_public_journey': false,
     'system.saas_pwa_customization': false,
@@ -174,6 +177,7 @@ export async function evaluateTenantFlags(
   }
   const configsMap: Record<string, any> = {};
   const catalogMap: Map<string, { category: string; description: string; hasOverride: boolean }> = new Map();
+  catalogMap.set(STUDIO_TWO_LEVEL_FLAG, { category: 'Studio', description: STUDIO_TWO_LEVEL_DESCRIPTION, hasOverride: false });
   catalogMap.set(CELL_GROUP_OFFERINGS_FLAG, {
     category: 'Pequenos grupos', description: CELL_GROUP_OFFERINGS_DESCRIPTION, hasOverride: false
   });
@@ -196,8 +200,8 @@ export async function evaluateTenantFlags(
 
     if (!catalogMap.has(key) || !isGlobal) {
       catalogMap.set(key, {
-        category: key === CELL_GROUP_OFFERINGS_FLAG ? 'Pequenos grupos' : r.category || 'Geral',
-        description: key === CELL_GROUP_OFFERINGS_FLAG ? CELL_GROUP_OFFERINGS_DESCRIPTION : r.description || '',
+        category: key === STUDIO_TWO_LEVEL_FLAG ? 'Studio' : key === CELL_GROUP_OFFERINGS_FLAG ? 'Pequenos grupos' : r.category || 'Geral',
+        description: key === STUDIO_TWO_LEVEL_FLAG ? STUDIO_TWO_LEVEL_DESCRIPTION : key === CELL_GROUP_OFFERINGS_FLAG ? CELL_GROUP_OFFERINGS_DESCRIPTION : r.description || '',
         hasOverride: !isGlobal
       });
     }
@@ -224,7 +228,10 @@ export async function evaluateTenantFlags(
   if (contract) {
     // Offerings is an optional switch within the existing cell-group module, without changing contracts.
     const offeringsEnabled = flagsMap[CELL_GROUP_OFFERINGS_FLAG];
+    const twoLevelEnabled = flagsMap[STUDIO_TWO_LEVEL_FLAG];
     flagsMap = applyContractEntitlements(flagsMap, contract);
+    // Presentation-only rollout switch: does not buy or enable any business module.
+    flagsMap[STUDIO_TWO_LEVEL_FLAG] = twoLevelEnabled;
     flagsMap[CELL_GROUP_OFFERINGS_FLAG] = offeringsEnabled && !!contract.entitlements['cell_groups.module_enabled'];
     for (const key of ENTITLEMENT_KEYS) {
       if (!catalogMap.has(key)) catalogMap.set(key, { category: 'Plano contratado', description: key, hasOverride: false });
@@ -243,7 +250,7 @@ export async function evaluateTenantFlags(
     description: meta.description,
     enabled: Boolean(flagsMap[key]),
     hasOverride: meta.hasOverride,
-    contracted: contract ? Boolean(contract.entitlements[key === CELL_GROUP_OFFERINGS_FLAG ? 'cell_groups.module_enabled' : key]) : undefined,
+    contracted: contract ? (key === STUDIO_TWO_LEVEL_FLAG || Boolean(contract.entitlements[key === CELL_GROUP_OFFERINGS_FLAG ? 'cell_groups.module_enabled' : key])) : undefined,
     config: configsMap[key] || null
   }));
 
