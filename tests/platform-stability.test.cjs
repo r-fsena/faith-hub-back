@@ -124,8 +124,10 @@ test('Studio phases 3 and 4 stay tenant-scoped, authorized and feature-gated', (
   assert.match(service, /getAuthHeaders\(\)/);
   assert.match(palette, /event\.metaKey \|\| event\.ctrlKey/);
   assert.match(palette, /searchStudio\(/);
-  assert.match(palette, /destination\.roles/);
-  assert.match(palette, /isFeatureEnabled\(destination\.featureFlag\)/);
+  assert.match(palette, /canAccessStudioDestination\(destination.tab, role, isFeatureEnabled\)/);
+  const navigationPolicy = read('faith-hub-web/src/services/studioNavigation.ts');
+  assert.match(navigationPolicy, /destination\.roles/);
+  assert.match(navigationPolicy, /destination\.featureFlag/);
   assert.match(onboarding, /onboardingSteps/);
   assert.match(onboarding, /setStepCompleted/);
 });
@@ -141,7 +143,8 @@ test('Studio standard V2 preserves contextual navigation and module authorizatio
   assert.match(app, /history\.pushState/);
   assert.match(app, /addEventListener\('popstate'/);
   assert.doesNotMatch(app, /StudioVersionResolver|studioVersion === 'v2'/);
-  assert.match(navigation, /canDisplay\(destination, normalizedRole, isFeatureEnabled, isDemo\)/);
+  assert.match(navigation, /canDisplay\(destination, normalizedRole, isFeatureEnabled\)/);
+  assert.match(navigation, /canAccessStudioDestination/);
   assert.match(navigation, /Voltar para/);
   assert.match(navigation, /aria-current=/);
   assert.match(navigation, /Navegar nesta área/);
@@ -151,14 +154,15 @@ test('Studio standard V2 preserves contextual navigation and module authorizatio
 test('Studio groups prayer care with people and separates ministries from schedules', () => {
   const app = read('faith-hub-web/src/App.tsx');
   const workspace = read('faith-hub-web/src/components/StudioWorkspace.tsx');
-  const palette = read('faith-hub-web/src/components/StudioCommandPalette.tsx');
+  const palette = read('faith-hub-web/src/config/studioDestinations.ts');
   const navigationV2 = read('faith-hub-web/src/v2/StudioContextNavigationV2.tsx');
   const ministries = read('faith-hub-web/src/modules/MinistriesManagement.tsx');
   const preferences = read('faith-hub-backend/src/functions/studioExperience.ts');
 
-  assert.match(app, /oracoes: \{ area: 'Pessoas', title: 'Orações & intercessão' \}/);
-  assert.match(app, /ministerios: \{ area: 'Equipes & Ministérios', title: 'Ministérios & voluntários' \}/);
-  assert.match(app, /escalas: \{ area: 'Equipes & Ministérios', title: 'Escalas' \}/);
+  assert.match(app, /studioLocation\(activeTab\)/);
+  assert.match(palette, /tab: 'oracoes', label: 'Orações & intercessão', area: 'Pessoas'/);
+  assert.match(palette, /tab: 'ministerios', label: 'Ministérios & voluntários', area: 'Equipes'/);
+  assert.match(palette, /tab: 'escalas', label: 'Escalas', area: 'Equipes'/);
   assert.match(app, /activeTab === 'ministerios' \|\| activeTab === 'escalas'/);
   assert.match(workspace, /tab: 'oracoes'.*Orações & intercessão/);
   assert.match(workspace, /tab: 'ministerios'.*Ministérios & voluntários/);
