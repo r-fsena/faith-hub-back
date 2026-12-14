@@ -69,3 +69,17 @@ npm run build
 ```
 
 Os testes de backend da flag usam banco simulado e verificam isolamento de tenant, ambiente e unidade, padrão desligado, preservação das permissões contratadas e preservação de overrides na migração. Nenhum teste desta entrega precisa gravar nos stages legados dev/prod.
+
+## Plano da publicação autorizada em 14/12/2026
+
+Autorização do proprietário nesta conversa: “siga com a implementação em produção, vamos avaliar e enxergar oportunidades de ajustes”. Escopo aprovado: Studio com dois níveis e primeiro nível recolhível, suporte da flag no backend e ativação da apresentação em produção. Registro operacional: `FH-NAV-20261214-001`.
+
+O código é publicado somente nas quatro Lambdas individuais de feature flags da API legada e na Lambda consolidada tenantApi da API principal. Os demais consumidores de featureFlagService não precisam da chave de apresentação para autorizar suas funcionalidades: a mudança preserva todos os valores de módulos existentes. A configuração de Lambdas, rotas, IAM, agendas e secrets permanece fora do escopo. O Studio usa manifesto e guard de SHA completo; não há publicação do PWA ou site nesta entrega.
+
+Após verificar o código e o Studio, registrar o padrão global desligado pela migração e ativar somente `studio.two_level_navigation` com `environment=production`, organização global e unidade nula. O resolvedor continua respeitando negativas explícitas de tenant/unidade. A ativação usa `scripts/set-studio-navigation-rollout.cjs`, com backup privado anterior e auditoria transacional. Outros ambientes mantêm padrão desligado. Confirmar que todas as demais flags preservam seus valores e que `cell_groups.offerings` continua desligada.
+
+Reversão inicial: desligar a mesma chave global de produção usando o utilitário, nova evidência privada e auditoria. Caso seja necessária reversão de código, restaurar os dois ZIPs anteriores verificados para as cinco funções, preservando configuração/revisões, e publicar reversão do Studio pelo fluxo com manifesto. Não restaurar banco inteiro nem modificar dados de negócio.
+
+O gate de segurança exigiu atualização compatível do lockfile do Studio: DOMPurify 3.4.17 para 3.5.1, fast-xml-parser 5.11.2 para 5.12.1 e três subdependências. Referências: [DOMPurify](https://github.com/advisories/GHSA-hrxw-jjj6-2g2j) e [fast-xml-parser](https://github.com/advisories/GHSA-7cfw-w2rf-f3jc). Confirmar novamente a auditoria antes de publicar; o fato de um pacote ter sido corrigido não certifica ausência de outras vulnerabilidades.
+
+O lint direcionado aos novos arquivos foi aprovado em instalação isolada. O lint completo conserva dívida anterior: baseline com 330 erros e 61 avisos; candidata com 329 erros e 57 avisos, sem diagnósticos adicionais na comparação por arquivo/regra/mensagem. Não foram desativadas regras ou adicionadas supressões. Os gates oficiais de tipos, builds, testes e auditoria continuam obrigatórios.

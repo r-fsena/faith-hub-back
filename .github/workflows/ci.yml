@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: r-fsena/faith-hub-web
-          ref: 00c405b4c4d57c19f85f2d1d1c13d37892ecb05e
+          ref: 0b247e73b0dbb865a0c556897619e85c37aa6842
           path: faith-hub-web
           persist-credentials: false
       - uses: actions/checkout@v4
