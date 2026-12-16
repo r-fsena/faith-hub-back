@@ -4,8 +4,11 @@ import { requireAuth, enforceRole, enforceTenant } from '../services/authMiddlew
 import { eventEnvironment } from '../services/eventFeatureService';
 import { logSecurityEvent } from '../services/auditLogService';
 import { checkRateLimit } from '../services/rateLimiter';
+import { corsPreflight } from './corsPreflight';
 
 export async function eventPlatformHandler(event: APIGatewayProxyEvent) {
+  const method=(event.requestContext as any)?.http?.method||event.httpMethod;
+  if(method==='OPTIONS')return corsPreflight();
   const auth=await requireAuth(event); if('errorResponse' in auth)return auth.errorResponse;
   const role=enforceRole(auth.user,['SUPERADMIN']);if(!role.allowed)return role.errorResponse!;
   const scope=enforceTenant(auth.user,'global');if(!scope.allowed)return scope.errorResponse!;
@@ -14,7 +17,6 @@ export async function eventPlatformHandler(event: APIGatewayProxyEvent) {
   const dto=(p:any)=>({revision:Number(p?.revision||0),enabled:!!Number(p?.enabled),platform_fee_bps:p?.platform_fee_bps??null,environment,gateway_cost_bearer:'PLATFORM',payout_mode:'MANUAL'});
   const read=async()=>{const {rows}=await query('SELECT revision,enabled,platform_fee_bps FROM event_platform_policies WHERE organization_id = ? AND environment = ?',['global',environment]);return rows[0];};
   try {
-    const method=(event.requestContext as any)?.http?.method||event.httpMethod;
     if(method==='GET')return apiResponse(200,{data:dto(await read())},{'Cache-Control':'no-store'});
     if(method!=='PUT')return apiResponse(405,{message:'Operação indisponível.'});
     const body=JSON.parse(event.body||'{}');

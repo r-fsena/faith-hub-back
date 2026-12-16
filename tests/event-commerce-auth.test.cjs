@@ -4,11 +4,11 @@ const mock=(f,exports)=>{const id=require.resolve(f);require.cache[id]={id,filen
 let state;
 const response=(statusCode,body)=>({statusCode,body:JSON.stringify(body)});
 const service={};for(const name of ['offers','createOrder','myOrders','myCaravans','getOrder','staffOrders','cancelItem','transferItem','acceptTransfer','webhook'])service[name]=async(...args)=>{state.calls.push({name,args});return name==='myOrders'?{data:[]}:{id:'order-a'};};
-mock('../src/db/index.ts',{apiResponse:response,query:async(sql,p)=>{assert.ok(sql.includes('organization_id = ?'));assert.deepEqual(p,['org-a','subject-a']);return{rows:state.bound?[{organization_id:'org-a'}]:[]};}});
+mock('../src/db/index.ts',{apiResponse:response,query:async(sql,p)=>{state.reads++;assert.ok(sql.includes('organization_id = ?'));assert.deepEqual(p,['org-a','subject-a']);return{rows:state.bound?[{organization_id:'org-a'}]:[]};}});
 mock('../src/services/eventCommerceService.ts',{eventCommerce:service});
 const caravans={};for(const name of ['create','get','invite','revoke','preview'])caravans[name]=async(...args)=>{state.calls.push({name:'caravan:'+name,args});return{data:{id:'group-a'}};};
 mock('../src/services/eventCaravanService.ts',{eventCaravans:caravans});
-mock('../src/services/tokenVerifier.ts',{getVerifiedClaims:async()=>state.claims});
+mock('../src/services/tokenVerifier.ts',{getVerifiedClaims:async()=>{state.verified++;return state.claims;}});
 mock('../src/services/authMiddleware.ts',{
  getAuthenticatedUser:async()=>state.member,
  requireAuth:async()=>{state.required++;return state.trialExpired?{errorResponse:response(402,{})}:state.member?{user:state.member}:{errorResponse:response(401,{})};},
@@ -19,7 +19,17 @@ mock('../src/services/rateLimiter.ts',{checkRateLimit:async()=>{state.rates++;re
 const {eventCommerceHandler}=require('../src/functions/eventCommerce.ts');
 const member={userId:'member-a',name:'Membro',email:'buyer@example.test',role:'MEMBER',organizationId:'org-a',campusIds:['campus-a'],operationalPermissions:[],isSuperAdmin:false};
 const request=(path,method='GET',body,headers={})=>({path,httpMethod:method,headers:{'X-Organization-Id':'org-a',...headers},body:body?JSON.stringify(body):null});
-beforeEach(()=>{state={claims:{sub:'subject-a',email:'buyer@example.test',email_verified:true,name:'Comprador'},member:null,calls:[],required:0,scopes:[],roles:[],rates:0,bound:true};});
+beforeEach(()=>{state={claims:{sub:'subject-a',email:'buyer@example.test',email_verified:true,name:'Comprador'},member:null,calls:[],required:0,verified:0,reads:0,scopes:[],roles:[],rates:0,bound:true};});
+test('commerce preflight returns 204 before body, organization, identity, rate limit or database; POST still requires identity',async()=>{
+ state.claims=null;state.limited=true;
+ for(const methodShape of [{httpMethod:'OPTIONS'},{requestContext:{http:{method:'OPTIONS'}}}]){
+  const r=await eventCommerceHandler({path:'/event-orders',headers:{Origin:'https://faithhubs.com','Access-Control-Request-Method':'POST'},body:'{invalid',...methodShape});
+  assert.equal(r.statusCode,204);assert.equal(r.body,'');
+ }
+ assert.equal(state.verified,0);assert.equal(state.required,0);assert.equal(state.reads,0);assert.equal(state.rates,0);assert.deepEqual(state.calls,[]);assert.deepEqual(state.scopes,[]);
+ const denied=await eventCommerceHandler(request('/event-orders','POST',{organization_id:'org-a'}));
+ assert.equal(denied.statusCode,401);assert.equal(state.verified,1);assert.equal(state.reads,0);assert.equal(state.rates,0);assert.deepEqual(state.calls,[]);
+});
 test('external checkout uses verified identity without creating a MEMBER or operator principal',async()=>{
  const r=await eventCommerceHandler(request('/event-orders','POST',{organization_id:'org-a',source:'PWA'}));assert.equal(r.statusCode,201);assert.equal(state.required,0);assert.equal(state.calls[0].args[1].buyer.subject,'subject-a');assert.equal(state.calls[0].args[1].member,null);assert.ok(state.rates);assert.equal(state.roles.length,0);
  state.claims.email_verified=false;assert.equal((await eventCommerceHandler(request('/event-orders','POST',{organization_id:'org-a'}))).statusCode,403);

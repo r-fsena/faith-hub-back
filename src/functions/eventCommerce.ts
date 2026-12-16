@@ -6,6 +6,7 @@ import { eventCommerce, CommerceAccess } from '../services/eventCommerceService'
 import { enforceRole, enforceTenant, getAuthenticatedUser, requireAuth } from '../services/authMiddleware';
 import { getVerifiedClaims } from '../services/tokenVerifier';
 import { checkRateLimit } from '../services/rateLimiter';
+import { corsPreflight } from './corsPreflight';
 const BUYER_ROLES = ['SUPERADMIN', 'PASTOR', 'ADMIN', 'TREASURER', 'LEADER', 'VOLUNTEER', 'MEMBER'];
 const header = (event: APIGatewayProxyEvent, name: string) => Object.entries(event.headers || {}).find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1];
 const bodyOf = (event: APIGatewayProxyEvent) => {
@@ -68,6 +69,8 @@ async function guardPrivateBuyer(access: CommerceAccess, org: string) {
 export const eventCommerceHandler = async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
     try {
         const path = ((event as any).rawPath || event.path || '').replace(/\/$/, ''), method = event.httpMethod || (event as any).requestContext?.http?.method;
+        if (method === 'OPTIONS')
+            return corsPreflight();
         const webhook = path.match(/\/event-payments\/webhook\/([^/]+)$/);
         if (webhook && method === 'POST') {
             if ((event.body || '').length > 262144)
