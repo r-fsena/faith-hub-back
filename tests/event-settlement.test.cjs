@@ -5,12 +5,22 @@ let state;
 const mock=(file,exports)=>{const id=require.resolve(file);require.cache[id]={id,filename:id,loaded:true,exports};};
 async function execute(sql,params=[]){assert.equal((sql.match(/\?/g)||[]).length,params.length,sql);state.calls.push({sql,params});if(sql.includes('SELECT revision'))return[state.row?[state.row]:[]];if(sql.includes('security_audit_logs')&&state.auditFail)throw Error('AUDIT_FAILED');return[{affectedRows:1}];}
 mock('../src/db/index.ts',{apiResponse:(statusCode,body)=>({statusCode,body:JSON.stringify(body)}),query:async(s,p)=>{const [rows]=await execute(s,p);return{rows};},getConnection:async()=>({beginTransaction:async()=>{},commit:async()=>state.commits++,rollback:async()=>state.rollbacks++,release:()=>{},query:execute})});
-mock('../src/services/rateLimiter.ts',{checkRateLimit:async()=>({allowed:true})});
+mock('../src/services/rateLimiter.ts',{checkRateLimit:async()=>{state.rates++;return{allowed:true};}});
 mock('../src/services/eventFeatureService.ts',{eventEnvironment:()=> 'development'});
-const auth=require('../src/services/authMiddleware.ts');auth.requireAuth=async()=>({user:state.user});
+const auth=require('../src/services/authMiddleware.ts');auth.requireAuth=async()=>{state.authCalls++;return state.user?{user:state.user}:{errorResponse:{statusCode:401,body:'{}'}};};
 const s=require('../src/services/eventSettlementService.ts'),{eventPlatformHandler}=require('../src/functions/eventPlatform.ts');
 const policy={environment:'development',revision:3,platform_fee_bps:375,enabled:true};
-beforeEach(()=>{state={calls:[],row:{revision:3,enabled:1,platform_fee_bps:375},user:{userId:'master',email:'master@example.test',role:'SUPERADMIN',organizationId:'org-a',campusIds:['all'],isSuperAdmin:true},commits:0,rollbacks:0};});
+beforeEach(()=>{state={calls:[],row:{revision:3,enabled:1,platform_fee_bps:375},user:{userId:'master',email:'master@example.test',role:'SUPERADMIN',organizationId:'org-a',campusIds:['all'],isSuperAdmin:true},authCalls:0,rates:0,commits:0,rollbacks:0};});
+test('platform preflight is anonymous and side-effect free while settings writes still require authentication',async()=>{
+ state.user=null;
+ for(const methodShape of [{httpMethod:'OPTIONS'},{requestContext:{http:{method:'OPTIONS'}}}]){
+  const r=await eventPlatformHandler({path:'/event-platform/settings',headers:{Origin:'https://studio.faithhubs.com'},body:'{invalid',...methodShape});
+  assert.equal(r.statusCode,204);assert.equal(r.body,'');
+ }
+ assert.equal(state.authCalls,0);assert.equal(state.rates,0);assert.deepEqual(state.calls,[]);assert.equal(state.commits,0);assert.equal(state.rollbacks,0);
+ assert.equal((await eventPlatformHandler({httpMethod:'PUT',headers:{},body:'{}'})).statusCode,401);
+ assert.equal(state.authCalls,1);assert.equal(state.rates,0);assert.deepEqual(state.calls,[]);
+});
 test('percentage is applied to the actual discounted sale, without charging gateway fees to church or buyer',()=>{
  const snapshot=s.buildEventSettlementSnapshot(policy,[333,333,334]);
  assert.equal(snapshot.gross_cents,1000);assert.equal(snapshot.platform_fee_cents,38);assert.equal(snapshot.church_net_cents,962);
