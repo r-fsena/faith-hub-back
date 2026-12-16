@@ -23,19 +23,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: r-fsena/faith-hub-web
-          ref: 0b247e73b0dbb865a0c556897619e85c37aa6842
+          ref: e07c29f6b703e5b44d5f0552b15f1efd4807671d
           path: faith-hub-web
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: r-fsena/faith-hub-pwa
-          ref: f1941aa87766c76252f41ff3ac51220599d95939
+          ref: 6f09fbe3376bc642ef0cdce33bd79ec8cec62bd8
           path: faith-hub-pwa
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: r-fsena/faith-hub-site
-          ref: 204ec5188e0e149a158d4e3ec64e440e5c9d203a
+          ref: f1c03c9c545760c6af9e46645fdb57c3a6c16c3e
           path: faith-hub-site
           persist-credentials: false
       - uses: actions/setup-node@v4

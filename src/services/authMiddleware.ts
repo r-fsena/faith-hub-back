@@ -91,7 +91,7 @@ export async function requireAuth(
  * Ensures a regular church user cannot access or modify another church's data.
  */
 export function enforceTenant(
-  user: AuthUser,
+  user: Pick<AuthUser, 'organizationId' | 'isSuperAdmin' | 'email'>,
   requestedOrgId?: string | null
 ): { allowed: boolean; effectiveOrgId: string; errorResponse?: APIGatewayProxyResult } {
   // SuperAdmin has cross-tenant access to manage any church

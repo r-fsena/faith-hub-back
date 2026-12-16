@@ -1,9 +1,24 @@
 import * as cells from './cellGroups';
 import * as events from './events';
 import * as tickets from './tickets';
+import { eventPagesHandler } from './eventPages';
+import { eventCommerceHandler } from './eventCommerce';
+import { eventPlatformHandler } from './eventPlatform';
 import { createDomainApiHandler, DomainRouteMap } from './domainApiRouter';
 
 export const communityApiRoutes: DomainRouteMap = {
+  'ANY /EVENT-PLATFORM/SETTINGS': eventPlatformHandler,
+  'ANY /PUBLIC/EVENTS/{PROXY+}': eventPagesHandler,
+  'ANY /EVENTS/{ID}/PAGE': eventPagesHandler,
+  'ANY /EVENTS/{ID}/PAGE/{PROXY+}': eventPagesHandler,
+  'GET /EVENTS/{ID}/OFFERS': eventCommerceHandler,
+  'GET /EVENTS/{ID}/ORDERS': eventCommerceHandler,
+  'ANY /EVENT-ORDERS': eventCommerceHandler,
+  'ANY /EVENT-ORDERS/{PROXY+}': eventCommerceHandler,
+  'ANY /EVENT-CARAVANS': eventCommerceHandler,
+  'ANY /EVENT-CARAVANS/{PROXY+}': eventCommerceHandler,
+  'ANY /EVENT-TRANSFERS/{PROXY+}': eventCommerceHandler,
+  'POST /EVENT-PAYMENTS/WEBHOOK/{RECEIVERID}': eventCommerceHandler,
   'GET /CELL-GROUPS': cells.getGroups,
   'POST /CELL-GROUPS': cells.createOrUpdateGroup,
   'GET /CELL-GROUPS/{ID}': cells.getGroup,

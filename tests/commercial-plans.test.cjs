@@ -107,6 +107,25 @@ test('tenant and campus overrides cannot purchase modules; locally disabling a c
   assert.equal(evaluated.flags['kids.module_enabled'], false);
   assert.equal(evaluated.catalog.find(item => item.key === 'kids.module_enabled').contracted, true);
 });
+test('event rollout flags default off and cannot grant the Events module', async () => {
+  const keys = Object.keys(require('../src/config/eventFeatures.ts').EVENT_FEATURES);
+  usePlan('GESTAO');
+  let evaluated = await evaluateTenantFlags('org-a');
+  for (const key of keys) assert.equal(evaluated.flags[key], false, key);
+  scenario.flags = keys.map(feature_key => ({ organization_id:'org-a', feature_key, is_enabled:1 }));
+  evaluated = await evaluateTenantFlags('org-a');
+  for (const key of keys) { assert.equal(evaluated.flags[key], true, key); assert.equal(evaluated.catalog.find(c=>c.key===key).contracted,true); }
+  usePlan('CONECTAR');
+  evaluated = await evaluateTenantFlags('org-a');
+  for (const key of keys) assert.equal(evaluated.flags[key], false, key);
+  assert.equal(evaluated.flags['events.module_enabled'],false);
+});
+test('event rollout dependencies fail closed without commerce, pages or caravan sales', async () => {
+  usePlan('GESTAO');
+  scenario.flags=['events.public_checkout','events.page_builder','events.hero_carousel','events.caravan_sales','events.caravan_individual_signup','events.lot_auto_transition'].map(feature_key=>({organization_id:'org-a',feature_key,is_enabled:1}));
+  const evaluated=await evaluateTenantFlags('org-a');
+  for (const row of scenario.flags) assert.equal(evaluated.flags[row.feature_key],false,row.feature_key);
+});
 test('unknown plan, missing new contract and missing organization fail closed; legacy is not remapped', async () => {
   scenario.organization.plan_contract = null;
   await assert.rejects(evaluateTenantFlags('org-a'), /PLAN_CONTRACT_REQUIRED/);
