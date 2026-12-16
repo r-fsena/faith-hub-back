@@ -173,6 +173,38 @@ test('Legacy checkout refuses unbacked paid registration and immediately release
     assert.equal(state.writes.find(x => x.sql.includes('INSERT INTO event_tickets')).params[3], 'member-a'); assert.equal(state.commits, 1); assert.equal(state.releases, 1);
   }
 });
+test('legacy checkout cannot reopen paused, archived, automatically closed or UTC-reviewed lots with commerce off', async () => {
+  for (const advanced of [{ status: 'PAUSED' }, { status: 'ARCHIVED' }, { status: '' }, { auto_closed_at: '2026-12-15 10:00:00' }, { sales_window_version: 2 }, { sales_window_version: 0 }]) {
+    reset(); const baseQuery = dbQuery;
+    dbQuery = async (sql, params) => sql.includes('SELECT campus_id FROM events') ? { rows: [{ campus_id: 'campus_sede' }] } : baseQuery(sql, params);
+    let selection;
+    const state = transaction(async sql => {
+      if (sql.includes('FROM events WHERE')) return [{ id: 'event-a', organization_id: 'org-a' }];
+      if (sql.includes('FROM event_lots')) {
+        selection = sql;
+        // Deliberately return the forbidden row even though the SQL filters it:
+        // the locked-row guard must reject it before stock or credential writes.
+        return [{ id: 'lot-a', price: 0, available_capacity: 1, ...advanced }];
+      }
+      return { affectedRows: 1 };
+    });
+    assert.equal((await tickets.checkout(event({ event_id: 'event-a', lot_id: 'lot-a', organization_id: 'org-a' }))).statusCode, 409);
+    assert.match(selection, /COALESCE\(l\.status, 'ACTIVE'\) = 'ACTIVE'/);
+    assert.match(selection, /l\.auto_closed_at IS NULL/);
+    assert.match(selection, /COALESCE\(l\.sales_window_version, 1\) = 1/);
+    assert.equal(state.commits, 0); assert.equal(state.rollbacks, 1); assert.equal(state.writes.length, 0); assert.equal(state.releases, 1);
+  }
+});
+test('legacy checkout preserves active v1 and absent or null legacy defaults with commerce off', async () => {
+  for (const legacy of [{}, { status: 'ACTIVE', auto_closed_at: null, sales_window_version: 1 }, { status: null, auto_closed_at: null, sales_window_version: null }]) {
+    reset(); const baseQuery = dbQuery;
+    dbQuery = async (sql, params) => sql.includes('SELECT campus_id FROM events') ? { rows: [{ campus_id: 'campus_sede' }] } : baseQuery(sql, params);
+    const state = transaction(async sql => sql.includes('FROM events WHERE') ? [{ id: 'event-a', organization_id: 'org-a' }] : sql.includes('FROM event_lots') ? [{ id: 'lot-a', price: 0, available_capacity: 1, ...legacy }] : { affectedRows: 1 });
+    const result = await tickets.checkout(event({ event_id: 'event-a', lot_id: 'lot-a', organization_id: 'org-a' }));
+    assert.equal(result.statusCode, 201); assert.equal(JSON.parse(result.body).status, 'PAID');
+    assert.equal(state.commits, 1); assert.equal(state.rollbacks, 0); assert.equal(state.writes.filter(write => write.sql.includes('INSERT INTO event_tickets')).length, 1); assert.equal(state.releases, 1);
+  }
+});
 test('Scanner refuses canceled tickets and MEMBER role', async () => {
   reset(); let state = transaction(async () => []);
   assert.equal((await tickets.scanTicket(event({ token: 'code' }))).statusCode, 403);

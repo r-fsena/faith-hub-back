@@ -56,10 +56,15 @@ export const checkout = async (event: APIGatewayProxyEvent): Promise<APIGatewayP
     if (e.campus_id && !auth.user.isSuperAdmin && !auth.user.campusIds.includes('all') && !auth.user.campusIds.includes(e.campus_id)) { await connection.rollback(); return apiResponse(403, { message: 'Sem acesso a esta unidade.' }); }
     const [lots]: any = await connection.query(`SELECT l.* FROM event_lots l INNER JOIN events e ON e.id = l.event_id AND e.organization_id = l.organization_id
       WHERE l.event_id = ? AND l.organization_id = ? AND e.organization_id = ? AND (? IS NULL OR l.id = ?)
+      AND COALESCE(l.status, 'ACTIVE') = 'ACTIVE' AND l.auto_closed_at IS NULL
+      AND COALESCE(l.sales_window_version, 1) = 1
       AND l.available_capacity > 0 AND (l.sales_start_date IS NULL OR l.sales_start_date <= NOW())
       AND (l.sales_end_date IS NULL OR l.sales_end_date >= NOW()) ORDER BY l.price ASC,l.id ASC LIMIT 1 FOR UPDATE`, [body.event_id, orgId, orgId, body.lot_id || null, body.lot_id || null]);
     if (!lots.length || Number(lots[0].available_capacity) <= 0) { await connection.rollback(); return apiResponse(409, { message: 'Lote indisponível ou esgotado.' }); }
     const lot = lots[0], price = Number(lot.price);
+    // The compatibility path only understands inclusive legacy wall-clock dates.
+    // Disabling commerce v2 must not reopen a paused/closed lot or reinterpret UTC.
+    if ((lot.status != null && lot.status !== 'ACTIVE') || lot.auto_closed_at != null || Number(lot.sales_window_version ?? 1) !== 1) { await connection.rollback(); return apiResponse(409, { message: 'Lote indisponível para a inscrição legada.' }); }
     if (!Number.isFinite(price) || price < 0) { await connection.rollback(); return apiResponse(409, { message: 'Preço inválido.' }); }
     if (price > 0) { await connection.rollback(); return apiResponse(409, { error: 'VERSIONED_PAYMENT_REQUIRED', message: 'Abra a nova jornada de inscrição para consultar o pagamento disponível. Nenhuma cobrança foi criada.' }); }
     const [updated]: any = await connection.query('UPDATE event_lots SET available_capacity = available_capacity - 1 WHERE id = ? AND organization_id = ? AND event_id = ? AND available_capacity > 0', [lot.id, orgId, e.id]);
