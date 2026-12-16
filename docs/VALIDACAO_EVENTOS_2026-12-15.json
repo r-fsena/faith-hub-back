@@ -1,0 +1,441 @@
+{
+  "id": "FH-EVENTS-20261215-LOCAL",
+  "started_on": "2026-12-15",
+  "completed_on": "2026-12-16",
+  "timezone": "America/Sao_Paulo",
+  "scope": "Primeira entrega local, caravanas A; modalidade B continua fase 5 subsequente",
+  "production_changed": false,
+  "database_migration_executed": false,
+  "real_financial_calls": 0,
+  "flags_changed_in_database": false,
+  "commercial_percentage_set": false,
+  "checks": {
+    "backend_types": {
+      "status": "passed",
+      "command": "npx tsc --noEmit",
+      "log": {
+        "path": ".release-evidence/FH-EVENTS-20261215-LOCAL/backend-types.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "backend_suite": {
+      "status": "passed",
+      "command": "npm test",
+      "tests": 398,
+      "passed": 398,
+      "failed": 0,
+      "log": {
+        "path": ".release-evidence/FH-EVENTS-20261215-LOCAL/backend-tests.log",
+        "sha256": "092c39fc4314bf33a798fb9129c8f5f18d76e89844e129c9fa399c201afb859a"
+      }
+    },
+    "studio_build": {
+      "status": "passed",
+      "command": "npm run build",
+      "log": {
+        "path": ".release-evidence/FH-EVENTS-20261215-LOCAL/studio-build.log",
+        "sha256": "fd77ca083e8896e7c28d9d3554d3e2a434cbd4168ddadfb0fc7a9f5dc537d6d6"
+      }
+    },
+    "pwa_build": {
+      "status": "passed",
+      "command": "npm run build",
+      "embedded_tests": 47,
+      "failed": 0,
+      "log": {
+        "path": ".release-evidence/FH-EVENTS-20261215-LOCAL/pwa-build.log",
+        "sha256": "597ab49639713ff925d2d125884afe1e88cd6389c7019f38078c7441cda42807"
+      }
+    },
+    "site_types": {
+      "status": "passed",
+      "command": "npm run typecheck",
+      "log": {
+        "path": ".release-evidence/FH-EVENTS-20261215-LOCAL/site-types.log",
+        "sha256": "dcc35391d2612deb6e1ff1df5e3388c7d10b024a7d143cde1b961ea4ccd97e1b"
+      }
+    },
+    "site_build": {
+      "status": "passed",
+      "command": "npm run build",
+      "log": {
+        "path": ".release-evidence/FH-EVENTS-20261215-LOCAL/site-build.log",
+        "sha256": "534ad6218228b6aaaf77932bb06d7a5f4f9df9daa2d7d35b5e818adc8099a4da"
+      }
+    },
+    "ssr": {
+      "status": "passed",
+      "tests": 3,
+      "executed_by": "events_public_impl",
+      "mode": "Synthetic local HTTP/API fixtures"
+    },
+    "studio_browser": {
+      "status": "passed",
+      "executed_by": "events_studio_impl",
+      "test": "tests/events-studio.browser.cjs",
+      "mode": "Synthetic fixtures; no real backend writes"
+    },
+    "public_browser": {
+      "status": "passed",
+      "executed_by": "events_public_impl",
+      "test": "tests/event-commerce.browser.cjs",
+      "mode": "Synthetic Cognito/API fixtures; no real accounts/payments"
+    },
+    "mobile_screenshots": {
+      "reviewed_by_root": true,
+      "paths": [
+        "docs/assets/eventos-20261215/caravana-mobile.png",
+        "docs/assets/eventos-20261215/recuperacao-mobile.png"
+      ]
+    },
+    "schema_and_iac": {
+      "status": "plan_validated_offline",
+      "tables": 11,
+      "default_flags_enabled": false,
+      "receiver_seeded": false,
+      "worker_enabled": false,
+      "yaml_parsed": true
+    }
+  },
+  "release_gates_remaining": [
+    "MySQL real isolado: migração, concorrência, triggers e collation",
+    "Homologação Asaas sandbox com conta central e segredos dedicados",
+    "Definição do percentual efetivo pela plataforma, configuração de receptor, webhook, worker e alarmes",
+    "Publicação autorizada do runtime SSR e roteamento /e/*",
+    "Manifesto formal com SHAs de checkouts limpos, autorização e reversão por componente"
+  ],
+  "unrelated_paths_preserved": [
+    "scripts/activate-palavra-viva-proposal.cjs",
+    "scripts/data/palavra-viva-churches-20261108.json",
+    "scripts/intelligence-demo-data.cjs",
+    "scripts/seed-intelligence-demo.cjs",
+    "tests/intelligence-demo-data.test.cjs",
+    "tests/palavra-viva-provisioning.test.cjs"
+  ],
+  "repositories": {
+    "faith-hub-backend": {
+      "base_sha": "bd203d0bd2c65e68bd6e7c522f7b3a77ef599c18",
+      "branch": "feat/studio-flyout-navigation-20261215",
+      "working_tree_has_changes": true,
+      "diff_check": "passed",
+      "task_files": [
+        {
+          "path": "docs/BENCHMARK_CARAVANAS_TICKETEIRAS_BRASIL_2026-12-15.md",
+          "sha256": "7351ead63a491110657903b4eeb44ac0f416409be5f81be728d7afdb8632da7e"
+        },
+        {
+          "path": "docs/PLANO_EVENTOS_LOTES_E_PAGINAS_PUBLICAS_2026-12-15.md",
+          "sha256": "1525e2d0b3c36bd08cb25d2662b8568bcc733297bd312820b6a911542639ac69"
+        },
+        {
+          "path": "docs/RELATORIO_IMPLEMENTACAO_EVENTOS_2026-12-15.md",
+          "sha256": "f16d1538fd92409ad6b93a917fffe5c32b48bcc2fb9cbb7fa423c9a39136ce07"
+        },
+        {
+          "path": "docs/assets/eventos-20261215/caravana-mobile.png",
+          "sha256": "ca35786d74f22635744811559906d7b99f9939115c4fbdb87ef44e452fbd9bf6"
+        },
+        {
+          "path": "docs/assets/eventos-20261215/recuperacao-mobile.png",
+          "sha256": "3209e5e56540c7c45c4403f684e0f36902cf2a699d65922e229776fff3710356"
+        },
+        {
+          "path": "infrastructure/serverless-domain-consolidation.cjs",
+          "sha256": "dd076a2bd024ec7390075aabfcc294cde793cb431c6466fc966fdab1652a1e40"
+        },
+        {
+          "path": "migrate_event_commerce.cjs",
+          "sha256": "86cfac36c8e4b2f6ab4de23423b6c51b138aab7dbb773c8f9b0abdd774bdddba"
+        },
+        {
+          "path": "serverless.yml",
+          "sha256": "5b268fa093db894201a6a964878772379f641d443447ffc0f33eb21f564bafa4"
+        },
+        {
+          "path": "src/config/eventCommerce.ts",
+          "sha256": "0146bc76b57b021941458154ffc093bb8762b7380fe66f11ccda0ce13c5b1252"
+        },
+        {
+          "path": "src/config/eventFeatures.ts",
+          "sha256": "ecf07930d2cc36024867e71bab0b5797ce70132fac5b6726ae8c88e8a49b05f5"
+        },
+        {
+          "path": "src/config/eventPage.ts",
+          "sha256": "13ba362c4d0f4fdc42dd375c11fc58e8c5193d2049f9d71db95996234a0c6101"
+        },
+        {
+          "path": "src/config/eventSettlementSchema.ts",
+          "sha256": "3e9c8a82e6c8d4b1b5759b8a7ebff24ec582f103ab5a277c2ccd248e239fb044"
+        },
+        {
+          "path": "src/functions/communityApi.ts",
+          "sha256": "e015c1d02d5aeef0aebc000ccb18ccbfc220873e1ed885fe2af33a6ba368e229"
+        },
+        {
+          "path": "src/functions/eventCommerce.ts",
+          "sha256": "3a49b76d903e398dda5e47cf799b36da3c6aee2f6ba2dce53faeaffdcdf476c1"
+        },
+        {
+          "path": "src/functions/eventPages.ts",
+          "sha256": "f114e62777df75929cf7dbccce5d0a677afa78cf80460b635114fb51b2be3724"
+        },
+        {
+          "path": "src/functions/eventPlatform.ts",
+          "sha256": "8ec61abe5906716bca44af902024e0d4f33dba6d6e450db7317146dc66358826"
+        },
+        {
+          "path": "src/functions/events.ts",
+          "sha256": "4f9b64c1f66597b02ead90426bac77c37cd50d3b2650841cf804fd41a5302af7"
+        },
+        {
+          "path": "src/functions/tickets.ts",
+          "sha256": "54496ad159a0bf74381706476c67437dae8309ee5324f4b997ff3c3310031528"
+        },
+        {
+          "path": "src/functions/uploads.ts",
+          "sha256": "54f37c060becc1cefdfb894217718ac0d1cd9c8c1de388bdcc6cd6f2e8e50b85"
+        },
+        {
+          "path": "src/services/authMiddleware.ts",
+          "sha256": "beddfe847e0ba6f6d084f38c2386a27bd091a4aff5098e05c5fe2b4cbef20398"
+        },
+        {
+          "path": "src/services/eventCommercePayments.ts",
+          "sha256": "48b6f8b920e9e60508d96ce63c5959cb238ac8223b87e7b82cc58465c6f42bf1"
+        },
+        {
+          "path": "src/services/eventCommerceService.ts",
+          "sha256": "ce1a9d007cc9b67b6f48eecba0c8989c04b85e56990e47d5e6e70dd2ec72f5fc"
+        },
+        {
+          "path": "src/services/eventFeatureService.ts",
+          "sha256": "f788166870edf870fed32bcb60dc09356066ea6e8497136bc55156d85c1ee225"
+        },
+        {
+          "path": "src/services/eventPageMedia.ts",
+          "sha256": "f5cdbd91cbd88267721a7d50908c93db24f5cd4136d6caf9f7f5d216e2a15369"
+        },
+        {
+          "path": "src/services/eventPageService.ts",
+          "sha256": "f62f38288aed415ad32c2a9bf67e922cf24736f242ad246e751e60704e6e9fd8"
+        },
+        {
+          "path": "src/services/eventSettlementService.ts",
+          "sha256": "a9273389f6ff6533b42d0b814a3ef6a4f244675f9ba723b2f577a3165351531c"
+        },
+        {
+          "path": "src/services/featureFlagService.ts",
+          "sha256": "ec6b879e6e7fe4c3e969359abd30bbb9ff975288169b55e811535d4c6a043568"
+        },
+        {
+          "path": "tests/commercial-plans.test.cjs",
+          "sha256": "9a333dd1d1374270b8235fd9dd6d76e580545d812b30b6596bdfa9ecad1a0251"
+        },
+        {
+          "path": "tests/event-commerce-auth.test.cjs",
+          "sha256": "5ededbd48b2761140b441bb273ff091b5649fda2f9b8e55c4654353c10354ab0"
+        },
+        {
+          "path": "tests/event-commerce-core.test.cjs",
+          "sha256": "888d531b75b69ba5b4de0050c1fc36751c58ede5088b0d212a9480d46c360e9e"
+        },
+        {
+          "path": "tests/event-commerce-payments.test.cjs",
+          "sha256": "17e95701babc156a2bb1bc2115b4a824ddfa0fe05063e8dfcf881401fcaf58f8"
+        },
+        {
+          "path": "tests/event-commerce-worker.test.cjs",
+          "sha256": "8745445bd22ae0e47502627227294847e7a7e1cc1d1109b6618b95db234167d3"
+        },
+        {
+          "path": "tests/event-page-media.test.cjs",
+          "sha256": "089e8630456f5b90810e06a544fbd3c263e00fdf05ef09458e3808366e384533"
+        },
+        {
+          "path": "tests/event-pages.test.cjs",
+          "sha256": "a4c689b0cf99c850473321020299799cae68d49be9b552b3a1b917bdad304eee"
+        },
+        {
+          "path": "tests/event-settlement.test.cjs",
+          "sha256": "c5fea4fc58693cf31dbf5080bb1afb60b1b16eadb09027d1f5afcc62ba776f49"
+        },
+        {
+          "path": "tests/events-management.test.cjs",
+          "sha256": "723f94aad3067998ad9ba3376af7d5891d644a78763e1ea686aa5e26b34ce20f"
+        },
+        {
+          "path": "tests/security.test.cjs",
+          "sha256": "ff8f6fd9df08f75dac137b22206a25cff3ae55c38e51fcda7b8d5d54e62efda9"
+        }
+      ]
+    },
+    "faith-hub-web": {
+      "base_sha": "a2c6e1303a84f2fe6699aa7a3c878ec090691c36",
+      "branch": "feat/studio-flyout-navigation-20261215",
+      "working_tree_has_changes": true,
+      "diff_check": "passed",
+      "task_files": [
+        {
+          "path": "scripts/preview-event-studio.mjs",
+          "sha256": "594de62b8b54c4e81da461e2a110bbc750d3c0fc3aa17a4c7cddf816b7b66cf4"
+        },
+        {
+          "path": "src/App.tsx",
+          "sha256": "2b4f3f970e70fa83fb4a5d5ea8d94e6f58f14a7e0cff828dbd56e54dcad47a8e"
+        },
+        {
+          "path": "src/config/eventPage.ts",
+          "sha256": "13ba362c4d0f4fdc42dd375c11fc58e8c5193d2049f9d71db95996234a0c6101"
+        },
+        {
+          "path": "src/modules/Events.tsx",
+          "sha256": "d30203e747653e664373365c872ee0e61c4f9807ea4aa2d54a74b2ce5039221c"
+        },
+        {
+          "path": "src/modules/OrganizationSelector.tsx",
+          "sha256": "ce805829de0793236ba5c7ed96a9654fcd0639aa7f3a87aed0a5f9a609ec7360"
+        },
+        {
+          "path": "src/modules/event-studio/EventPlatformSettings.css",
+          "sha256": "d9b0010c08066be8de40e39b864336061499a40211e2a27d7b4682ab3ddbedb8"
+        },
+        {
+          "path": "src/modules/event-studio/EventPlatformSettings.tsx",
+          "sha256": "1c3b5664ff47bf543206ffb0c1c2f663c4468d87b9c6d32c5423b343b6556207"
+        },
+        {
+          "path": "src/modules/event-studio/EventWorkspace.css",
+          "sha256": "6c7204b2ae7ecb03e3ea8f739b9b86bec2c21da87d9986086fb131545ecce41e"
+        },
+        {
+          "path": "src/modules/event-studio/EventWorkspace.tsx",
+          "sha256": "ba474ab85dfeb4803b500cc2ec55161057cb3d3e9520b8026a0cf4c5ee0bb484"
+        },
+        {
+          "path": "tests/events-studio.browser.cjs",
+          "sha256": "9026cd089489a7fc2a06fe5abb6ce3ae66823e21d7f54ab7455e44f45242259f"
+        }
+      ]
+    },
+    "faith-hub-pwa": {
+      "base_sha": "f1941aa87766c76252f41ff3ac51220599d95939",
+      "branch": "fix/user-role-alignment-20261202",
+      "working_tree_has_changes": true,
+      "diff_check": "passed",
+      "task_files": [
+        {
+          "path": "src/components/EventTicketPassModal.tsx",
+          "sha256": "b0b7d2dfbd18cdb7b37ebae5750f41b8c465b75123663729544724191db930a8"
+        },
+        {
+          "path": "src/event-commerce/EventCommerce.tsx",
+          "sha256": "6e2999caddce712fff0b69445c5e2a96d900ddb04aa8c44949b6d6d2b6deddf4"
+        },
+        {
+          "path": "src/event-commerce/client.ts",
+          "sha256": "0e657a2e26cee8afca49e5f52db450d0f07d866614e8bac1575ffb01812d3674"
+        },
+        {
+          "path": "src/event-commerce/event-commerce.css",
+          "sha256": "7c62ab1611b8fbd7acfd801f3c4dba80b8d4af606a813545e53715307f32372c"
+        },
+        {
+          "path": "src/event-commerce/types.ts",
+          "sha256": "0f9b95d623411cbf72091946aa15b68a7daaf4d3bd9eab48928976684eba7372"
+        },
+        {
+          "path": "src/pages/Events.tsx",
+          "sha256": "f3a82a7611ced2c64e4a61dcd9866ca87b1c34d464fb99a0a66df9d394cf23ea"
+        }
+      ]
+    },
+    "faith-hub-site": {
+      "base_sha": "204ec5188e0e149a158d4e3ec64e440e5c9d203a",
+      "branch": "main",
+      "working_tree_has_changes": true,
+      "diff_check": "passed",
+      "task_files": [
+        {
+          "path": "docs/EVENTOS_RUNTIME_PUBLICO.md",
+          "sha256": "7f151f3ac675b7fe0a59d926754aff17aab9621587b7f5ecfa75d558eb89b927"
+        },
+        {
+          "path": "event-runtime.config.json",
+          "sha256": "6da78c902717ce8e7a0e36642dec9de8c0e97f36ba6f445fec398b6a80221ca6"
+        },
+        {
+          "path": "event-server.mjs",
+          "sha256": "3672e8385d4e42ed23b12aac1dacc1cc7ac3c35fed89459878ea556ff2f61e2e"
+        },
+        {
+          "path": "package-lock.json",
+          "sha256": "b72d19c7be6267cd3d72c8f4b160b3c230b755d3a2caad95db0631e20cbdab8c"
+        },
+        {
+          "path": "package.json",
+          "sha256": "848af596b5479e8a41b818b82e5742ef098718271d1dc16b956520b599ffc994"
+        },
+        {
+          "path": "prerender.js",
+          "sha256": "1ade7410819f20b75d09faa84c440304a1ce6e4e6ec346f8781293cc5df03cc9"
+        },
+        {
+          "path": "src/App.tsx",
+          "sha256": "2eff3897cbef6a2c7a422d43bd185681075d0de9357cca211210f2825462bc69"
+        },
+        {
+          "path": "src/entry-server.tsx",
+          "sha256": "a45b94d123477494e7b167338dc59f894f57a6c30673157e2417201c9affab00"
+        },
+        {
+          "path": "src/event-commerce/BuyerAccount.tsx",
+          "sha256": "69866340716dc694f2f22a34a4b54d9876172014cfa3fd4c74f440aaf28b51c5"
+        },
+        {
+          "path": "src/event-commerce/EventCommerce.tsx",
+          "sha256": "6e2999caddce712fff0b69445c5e2a96d900ddb04aa8c44949b6d6d2b6deddf4"
+        },
+        {
+          "path": "src/event-commerce/client.ts",
+          "sha256": "f64c3f2da5b237c6be2b3b65dede111c8a82ec7bd977377ade34c5fd9429a631"
+        },
+        {
+          "path": "src/event-commerce/event-commerce.css",
+          "sha256": "7c62ab1611b8fbd7acfd801f3c4dba80b8d4af606a813545e53715307f32372c"
+        },
+        {
+          "path": "src/event-commerce/eventPage.ts",
+          "sha256": "13ba362c4d0f4fdc42dd375c11fc58e8c5193d2049f9d71db95996234a0c6101"
+        },
+        {
+          "path": "src/event-commerce/publicEvent.ts",
+          "sha256": "6c0315e526186b55ba2becc3d59f858b1d465698f43e5594a0585e4c542e44ad"
+        },
+        {
+          "path": "src/event-commerce/types.ts",
+          "sha256": "0f9b95d623411cbf72091946aa15b68a7daaf4d3bd9eab48928976684eba7372"
+        },
+        {
+          "path": "src/main.tsx",
+          "sha256": "75949bc671e1b45bdc07a86134cc52e48acc5f09c38a978f5fedcec6dc1829b1"
+        },
+        {
+          "path": "src/pages/PublicEventPage.tsx",
+          "sha256": "668713fe0efc920bbb2e8b74fc8f06950bdd020c56923ad07940f4149f6c3632"
+        },
+        {
+          "path": "src/pages/public-event.css",
+          "sha256": "f96212fba56ff119918b6b5c00ff2c7f019f940204d2a3ba117d1141937208d8"
+        },
+        {
+          "path": "tests/event-commerce.browser.cjs",
+          "sha256": "3e81d180a5e8f29dcac6d85317fc13fa1418aababf5801f2d3544b702915f24a"
+        },
+        {
+          "path": "tests/event-ssr.test.cjs",
+          "sha256": "cab6c20089dbea63bc1bea90db083568d631fc63b74e28df7eb76e4b78018b99"
+        }
+      ]
+    }
+  }
+}

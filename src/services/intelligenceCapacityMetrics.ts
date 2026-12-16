@@ -30,7 +30,33 @@ export async function historicalScheduleMetrics(scope:IntelligenceScope,ids:stri
 }
 export async function historicalEventMetrics(scope:IntelligenceScope,ids:string[],period:IntelligencePeriod){
  const f=scopedWhere({...scope,campusIds:ids,cellIds:null},'e'),w=window(period,'e.start_date'),range=[sqlTime(period.start),sqlTime(period.end),sqlTime(period.previousStart),sqlTime(period.previousEnd)];
- const {rows}=await query(`SELECT e.id,COALESCE(e.campus_id,'campus_sede') AS campus_id,DATE_FORMAT(e.start_date,'%Y-%m-%d %H:%i:%s') AS starts_at,COUNT(t.id) AS all_tickets,SUM(t.status IN ('PAID','USED')) AS tickets,SUM(t.status='USED' AND t.scanned_at IS NOT NULL) AS checked_tickets,SUM(t.status='CANCELED') AS cancelled_tickets FROM events e LEFT JOIN event_tickets t ON t.organization_id=e.organization_id AND t.event_id=e.id WHERE e.organization_id = ? AND e.status IN ('PUBLISHED','FINISHED') AND ${w.sql}${f.sql} GROUP BY e.id,e.campus_id,e.start_date ORDER BY e.id LIMIT 5001`,[scope.organizationId,...range,...f.params]);if(rows.length>5000)throw new IntelligenceError(413,'Restrinja o período ou as unidades para consultar os eventos.');
+ // A transfer rotates credentials, not people. Only a successful, tenant-scoped
+ // audit with both existing credentials in the same event/order proves rotation.
+ // DISTINCT prevents duplicate audit entries from multiplying aggregates; the
+ // existing (organization_id,action) index bounds this derived lookup per tenant.
+ const {rows}=await query(`SELECT e.id,COALESCE(e.campus_id,'campus_sede') AS campus_id,
+ DATE_FORMAT(e.start_date,'%Y-%m-%d %H:%i:%s') AS starts_at,
+ COUNT(CASE WHEN rotation.replaced_ticket_id IS NULL THEN t.id END) AS all_tickets,
+ SUM(t.status IN ('PAID','USED')) AS tickets,
+ SUM(t.status='USED' AND t.scanned_at IS NOT NULL) AS checked_tickets,
+ SUM(t.status='CANCELED' AND rotation.replaced_ticket_id IS NULL) AS cancelled_tickets
+ FROM events e LEFT JOIN event_tickets t ON t.organization_id=e.organization_id AND t.event_id=e.id
+ LEFT JOIN (
+   SELECT DISTINCT a.organization_id,old_ticket.event_id,old_ticket.id AS replaced_ticket_id
+   FROM security_audit_logs a
+   INNER JOIN event_tickets old_ticket ON old_ticket.organization_id=a.organization_id
+     AND old_ticket.id=JSON_UNQUOTE(JSON_EXTRACT(a.details,'$.replaced_ticket_id')) AND old_ticket.status='CANCELED'
+   INNER JOIN event_tickets new_ticket ON new_ticket.organization_id=a.organization_id
+     AND new_ticket.id=JSON_UNQUOTE(JSON_EXTRACT(a.details,'$.new_ticket_id'))
+     AND new_ticket.event_id=old_ticket.event_id AND new_ticket.id!=old_ticket.id
+   INNER JOIN event_orders rotation_order ON rotation_order.organization_id=a.organization_id
+     AND rotation_order.id=a.resource_id AND rotation_order.event_id=old_ticket.event_id
+   WHERE a.organization_id = ? AND a.action='EVENT_TICKET_TRANSFER_ACCEPTED'
+     AND a.status='SUCCESS' AND a.resource='event_orders'
+     AND old_ticket.event_id=JSON_UNQUOTE(JSON_EXTRACT(a.details,'$.event_id'))
+ ) rotation ON rotation.organization_id=t.organization_id AND rotation.event_id=t.event_id AND rotation.replaced_ticket_id=t.id
+ WHERE e.organization_id = ? AND e.status IN ('PUBLISHED','FINISHED') AND ${w.sql}${f.sql}
+ GROUP BY e.id,e.campus_id,e.start_date ORDER BY e.id LIMIT 5001`,[scope.organizationId,scope.organizationId,...range,...f.params]);if(rows.length>5000)throw new IntelligenceError(413,'Restrinja o período ou as unidades para consultar os eventos.');
  const lots:any[]=[],events=new Map(rows.map(e=>[e.id,e]));for(let i=0;i<rows.length;i+=100){const batch=rows.slice(i,i+100);const {rows:items}=await query(`SELECT id,event_id FROM event_lots WHERE organization_id = ? AND event_id IN (${batch.map(()=>'?').join(',')})`,[scope.organizationId,...batch.map(e=>e.id)]);lots.push(...items);}
  const snapshots=await capacityAsOf(scope.organizationId,'EVENT_LOT',lots.map(l=>({id:l.id,cutoff:events.get(l.event_id).starts_at})));
  return rows.map(e=>{const edition=lots.filter(l=>l.event_id===e.id),valid=edition.filter(l=>snapshots.get(l.id)?.snapshot?.event_id===e.id);return{...e,bucket:e.starts_at>=sqlTime(period.start)?'current':'previous',events:1,ticket_capacity:valid.reduce((n,l)=>n+Number(snapshots.get(l.id).snapshot.capacity),0),unversioned_events:edition.length&&valid.length===edition.length?0:1};});

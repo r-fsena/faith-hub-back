@@ -5,6 +5,8 @@ import { query, getConnection, apiResponse } from '../db';
 import { requireAuth, enforceRole, enforceTenant, getAuthenticatedUser } from '../services/authMiddleware';
 import { logSecurityEvent } from '../services/auditLogService';
 import { checkRateLimit } from '../services/rateLimiter';
+import { resolveEventFeatures } from '../services/eventFeatureService';
+import { legacySingleCheckout } from '../services/eventCommerceService';
 
 const SCANNER_ROLES = ['SUPERADMIN', 'PASTOR', 'ADMIN', 'TREASURER', 'LEADER', 'VOLUNTEER'];
 
@@ -14,68 +16,76 @@ const generateShortCode = (): string => {
   return `FH-${num}`;
 };
 
-// POST /tickets/checkout — public registration, all prices and settlement are server-owned.
+// Compatibility endpoint: one verified church user and one free participant.
+// Paid purchases use the versioned order API, which returns a real payment intent.
 export const checkout = async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
   const planAccess = await enforcePlanAccess(event, 'events.module_enabled');
   if (planAccess) return planAccess;
-  const rateCheck = await checkRateLimit(event, { maxRequests: 20, windowSeconds: 60, identifierPrefix: 'ticket_checkout' });
-  if (!rateCheck.allowed) return rateCheck.errorResponse!;
-  const user = await getAuthenticatedUser(event);
-  const body = JSON.parse(event.body || '{}');
-  const orgId = body.organization_id || user?.organizationId;
-  if (!body.event_id || !orgId) return apiResponse(400, { message: 'Evento e organização são obrigatórios.' });
-  if (body.payment_method && body.payment_method !== 'PIX') return apiResponse(409, { message: 'Pagamento por cartão indisponível. Utilize Pix.' });
-  if (user) {
-    const tenantCheck = enforceTenant(user, orgId);
-    if (!tenantCheck.allowed) return tenantCheck.errorResponse!;
-  }
+  const rate = await checkRateLimit(event, { maxRequests: 20, windowSeconds: 60, identifierPrefix: 'ticket_checkout' });
+  if (!rate.allowed) return rate.errorResponse!;
+  const auth = await requireAuth(event);
+  if ('errorResponse' in auth) return auth.errorResponse;
+  const roles = enforceRole(auth.user, ['SUPERADMIN', 'PASTOR', 'ADMIN', 'TREASURER', 'LEADER', 'VOLUNTEER', 'MEMBER']);
+  if (!roles.allowed) return roles.errorResponse!;
+  let body: any;
+  try { body = JSON.parse(event.body || '{}'); } catch { return apiResponse(400, { message: 'Dados inválidos.' }); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return apiResponse(400, { message: 'Dados inválidos.' });
+  const scopes = [body.organization_id, event.queryStringParameters?.organization_id, event.headers?.['x-organization-id'], event.headers?.['X-Organization-Id']].filter(Boolean);
+  if (new Set(scopes).size > 1) return apiResponse(400, { message: 'Organizações conflitantes.' });
+  const scope = enforceTenant(auth.user, scopes[0]);
+  if (!scope.allowed) return scope.errorResponse!;
+  const orgId = scope.effectiveOrgId;
+  if (typeof body.event_id !== 'string' || !/^[a-z0-9_-]{1,100}$/i.test(body.event_id) || (body.lot_id && (typeof body.lot_id !== 'string' || !/^[a-z0-9_-]{1,100}$/i.test(body.lot_id)))) return apiResponse(400, { message: 'Evento ou lote inválido.' });
+  if (body.caravan || body.participants || (body.quantity !== undefined && body.quantity !== 1)) return apiResponse(409, { error: 'CLIENT_UPGRADE_REQUIRED', message: 'Atualize a página para comprar para vários participantes.' });
+  if (body.payment_method && body.payment_method !== 'PIX') return apiResponse(409, { message: 'Forma de pagamento indisponível.' });
+  const name = typeof body.attendee_name === 'string' ? body.attendee_name.trim() : auth.user.name;
+  if (!name || name.length > 160) return apiResponse(400, { message: 'Informe o nome do participante.' });
+  for (const key of ['attendee_email', 'attendee_cpf', 'attendee_whatsapp', 'dietary_notes']) if (body[key] !== undefined && (typeof body[key] !== 'string' || body[key].length > (key === 'dietary_notes' ? 2000 : 254))) return apiResponse(400, { message: 'Confira os dados do participante.' });
+  const { rows: scopeEvents } = await query("SELECT campus_id FROM events WHERE organization_id = ? AND id = ? AND status = 'PUBLISHED'", [orgId, body.event_id]);
+  if (!scopeEvents.length) return apiResponse(404, { message: 'Evento indisponível.' });
+  const eventCampus = scopeEvents[0].campus_id;
+  if (eventCampus && !auth.user.isSuperAdmin && !auth.user.campusIds.includes('all') && !auth.user.campusIds.includes(eventCampus)) return apiResponse(403, { message: 'Sem acesso a esta unidade.' });
+  const features = await resolveEventFeatures(orgId, eventCampus);
+  if (features.flags['events.commerce_v2']) return legacySingleCheckout(event);
   const connection = await getConnection();
   try {
     await connection.beginTransaction();
-    const [events]: any = await connection.query(`SELECT * FROM events WHERE id = ? AND organization_id = ? AND status = 'PUBLISHED'`, [body.event_id, orgId]);
+    const [events]: any = await connection.query("SELECT * FROM events WHERE id = ? AND organization_id = ? AND status = 'PUBLISHED' FOR UPDATE", [body.event_id, orgId]);
     if (!events.length) { await connection.rollback(); return apiResponse(404, { message: 'Evento indisponível.' }); }
-    const eventData = events[0];
-    const [lots]: any = await connection.query(
-      `SELECT l.* FROM event_lots l INNER JOIN events e ON e.id = l.event_id
-       WHERE l.event_id = ? AND e.organization_id = ? AND (? IS NULL OR l.id = ?)
-         AND (l.sales_start_date IS NULL OR l.sales_start_date <= NOW())
-         AND (l.sales_end_date IS NULL OR l.sales_end_date >= NOW())
-       ORDER BY l.price ASC LIMIT 1 FOR UPDATE`, [body.event_id, orgId, body.lot_id || null, body.lot_id || null]);
-    if (!lots.length || lots[0].available_capacity <= 0) { await connection.rollback(); return apiResponse(409, { message: 'Lote indisponível ou esgotado.' }); }
-    const lot = lots[0];
-    const price = Number(lot.price);
-    if (!Number.isFinite(price) || price < 0) { await connection.rollback(); return apiResponse(409, { message: 'Preço do lote inválido.' }); }
-    await connection.query(`UPDATE event_lots l INNER JOIN events e ON e.id = l.event_id SET l.available_capacity = l.available_capacity - 1 WHERE l.id = ? AND e.organization_id = ? AND l.available_capacity > 0`, [lot.id, orgId]);
-    const ticketId = uuidv4();
-    const qrCodeToken = `TICKET-${uuidv4()}`;
-    const shortCode = generateShortCode();
-    const status = price === 0 ? 'PAID' : 'PENDING';
-    await connection.query(`INSERT INTO event_tickets
-      (id, event_id, lot_id, user_id, organization_id, status, qrcode_token, short_code, price_paid, attendee_name, attendee_whatsapp, attendee_cpf, attendee_email, dietary_notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [ticketId, eventData.id, lot.id, user?.userId || 'GUEST', orgId, status, qrCodeToken, shortCode, price,
-       body.attendee_name || user?.name || null, body.attendee_whatsapp || null, body.attendee_cpf || null,
-       user?.email || body.attendee_email || null, body.dietary_notes || null]);
+    const e = events[0];
+    if (e.campus_id && !auth.user.isSuperAdmin && !auth.user.campusIds.includes('all') && !auth.user.campusIds.includes(e.campus_id)) { await connection.rollback(); return apiResponse(403, { message: 'Sem acesso a esta unidade.' }); }
+    const [lots]: any = await connection.query(`SELECT l.* FROM event_lots l INNER JOIN events e ON e.id = l.event_id AND e.organization_id = l.organization_id
+      WHERE l.event_id = ? AND l.organization_id = ? AND e.organization_id = ? AND (? IS NULL OR l.id = ?)
+      AND COALESCE(l.status, 'ACTIVE') = 'ACTIVE' AND l.auto_closed_at IS NULL
+      AND COALESCE(l.sales_window_version, 1) = 1
+      AND l.available_capacity > 0 AND (l.sales_start_date IS NULL OR l.sales_start_date <= NOW())
+      AND (l.sales_end_date IS NULL OR l.sales_end_date >= NOW()) ORDER BY l.price ASC,l.id ASC LIMIT 1 FOR UPDATE`, [body.event_id, orgId, orgId, body.lot_id || null, body.lot_id || null]);
+    if (!lots.length || Number(lots[0].available_capacity) <= 0) { await connection.rollback(); return apiResponse(409, { message: 'Lote indisponível ou esgotado.' }); }
+    const lot = lots[0], price = Number(lot.price);
+    // The compatibility path only understands inclusive legacy wall-clock dates.
+    // Disabling commerce v2 must not reopen a paused/closed lot or reinterpret UTC.
+    if ((lot.status != null && lot.status !== 'ACTIVE') || lot.auto_closed_at != null || Number(lot.sales_window_version ?? 1) !== 1) { await connection.rollback(); return apiResponse(409, { message: 'Lote indisponível para a inscrição legada.' }); }
+    if (!Number.isFinite(price) || price < 0) { await connection.rollback(); return apiResponse(409, { message: 'Preço inválido.' }); }
+    if (price > 0) { await connection.rollback(); return apiResponse(409, { error: 'VERSIONED_PAYMENT_REQUIRED', message: 'Abra a nova jornada de inscrição para consultar o pagamento disponível. Nenhuma cobrança foi criada.' }); }
+    const [updated]: any = await connection.query('UPDATE event_lots SET available_capacity = available_capacity - 1 WHERE id = ? AND organization_id = ? AND event_id = ? AND available_capacity > 0', [lot.id, orgId, e.id]);
+    if (updated.affectedRows !== 1) { await connection.rollback(); return apiResponse(409, { message: 'A vaga acabou de ser reservada.' }); }
+    const id = uuidv4(), qr = `TICKET-${uuidv4()}`, code = generateShortCode();
+    await connection.query(`INSERT INTO event_tickets(id,event_id,lot_id,user_id,organization_id,status,qrcode_token,short_code,price_paid,attendee_name,attendee_whatsapp,attendee_cpf,attendee_email,dietary_notes)
+      VALUES(?,?,?,?,?,'PAID',?,?,0,?,?,?,?,?)`, [id,e.id,lot.id,auth.user.userId,orgId,qr,code,name,body.attendee_whatsapp||null,body.attendee_cpf||null,body.attendee_email||null,body.dietary_notes||null]);
+    await logSecurityEvent({ organizationId:orgId,campusId:e.campus_id,user:auth.user,action:'CREATE_EVENT_TICKET',resource:'event_tickets',resourceId:id,details:{status:'PAID',amount:0,event_id:e.id},event,strict:true,executor:(sql,params)=>connection.query(sql,params) });
     await connection.commit();
-    await logSecurityEvent({ organizationId: orgId, user, action: 'CREATE_EVENT_TICKET', resource: 'event_tickets', resourceId: ticketId, details: { status, amount: price, event_id: eventData.id }, event });
-    return apiResponse(201, { ticket_id: ticketId, short_code: shortCode, qrcode_token: qrCodeToken, qr_code_data: qrCodeToken,
-      status, price_paid: price, event_title: eventData.title, event_date: eventData.start_date, event_location: eventData.location, lot_name: lot.name });
-  } catch (error) {
-    await connection.rollback();
-    console.error('Erro no checkout:', error);
-    return apiResponse(500, { message: 'Erro na emissão do ingresso' });
-  } finally { connection.release(); }
+    return apiResponse(201,{ticket_id:id,short_code:code,qrcode_token:qr,qr_code_data:qr,status:'PAID',price_paid:0,event_title:e.title,event_date:e.start_date,event_location:e.location,lot_name:lot.name});
+  } catch (error) { await connection.rollback(); console.error('Ticket registration failed',{name:(error as Error).name}); return apiResponse(503,{message:'Não foi possível confirmar a inscrição.'}); }
+  finally { connection.release(); }
 };
 
 export const myTickets = async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
-  const planAccess = await enforcePlanAccess(event, 'events.module_enabled');
-  if (planAccess) return planAccess;
   const auth = await requireAuth(event);
   if ('errorResponse' in auth) return auth.errorResponse;
   const tenantCheck = enforceTenant(auth.user, event.queryStringParameters?.organization_id);
   if (!tenantCheck.allowed) return tenantCheck.errorResponse!;
   const { rows } = await query(`SELECT t.*, e.title as event_title, e.start_date as event_date, e.location as event_location,
-    COALESCE(e.cover_url, e.image_url) as event_image, l.name as lot_name
+    e.image_url AS event_image, l.name as lot_name
     FROM event_tickets t JOIN events e ON e.id = t.event_id LEFT JOIN event_lots l ON l.id = t.lot_id
     WHERE t.organization_id = ? AND e.organization_id = ? AND t.user_id = ? ORDER BY t.created_at DESC`,
     [tenantCheck.effectiveOrgId, tenantCheck.effectiveOrgId, auth.user.userId]);
@@ -113,13 +123,13 @@ export const scanTicket = async (event: APIGatewayProxyEvent): Promise<APIGatewa
     if (!tenantCheck.allowed) { connection.release(); return tenantCheck.errorResponse!; }
     await connection.beginTransaction();
     const [ticketRow]: any = await connection.query(
-      `SELECT t.*, e.title as event_title, e.start_date as event_date, e.location as event_location, e.organization_id,
+      `SELECT t.*, e.title as event_title, e.start_date as event_date, e.location as event_location, e.organization_id, e.campus_id,
               COALESCE(l.name, 'Geral') as lot_name 
        FROM event_tickets t 
        JOIN events e ON t.event_id = e.id 
        LEFT JOIN event_lots l ON t.lot_id = l.id 
-       WHERE t.organization_id = ? AND e.organization_id = ? AND (t.qrcode_token = ? OR UPPER(t.short_code) = UPPER(?) OR t.id = ?) FOR UPDATE;`,
-      [tenantCheck.effectiveOrgId, tenantCheck.effectiveOrgId, trimmedToken, trimmedToken, trimmedToken]
+       WHERE t.organization_id = ? AND e.organization_id = ? AND (? IS NULL OR t.event_id = ?) AND (t.qrcode_token = ? OR UPPER(t.short_code) = UPPER(?) OR t.id = ?) FOR UPDATE;`,
+      [tenantCheck.effectiveOrgId, tenantCheck.effectiveOrgId, body.event_id || null, body.event_id || null, trimmedToken, trimmedToken, trimmedToken]
     );
 
     if (ticketRow.length === 0) {
@@ -132,6 +142,7 @@ export const scanTicket = async (event: APIGatewayProxyEvent): Promise<APIGatewa
     }
 
     const ticket = ticketRow[0];
+    if (ticket.campus_id && !auth.user.isSuperAdmin && !auth.user.campusIds.includes('all') && !auth.user.campusIds.includes(ticket.campus_id)) { await connection.rollback(); connection.release(); return apiResponse(403, { isValid:false, message:'Sem acesso a esta unidade.' }); }
 
     if (ticket.status === 'USED') {
       await connection.rollback();
@@ -220,8 +231,6 @@ export const scanTicket = async (event: APIGatewayProxyEvent): Promise<APIGatewa
 
 // GET /tickets/{id}/pass (Dados estruturados para Passaporte / Carteira Digital)
 export const getTicketPass = async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
-  const planAccess = await enforcePlanAccess(event, 'events.module_enabled');
-  if (planAccess) return planAccess;
   try {
     const auth = await requireAuth(event);
     if ('errorResponse' in auth) return auth.errorResponse;
@@ -233,7 +242,7 @@ export const getTicketPass = async (event: APIGatewayProxyEvent): Promise<APIGat
     const { rows } = await query(
       `SELECT t.*, e.title as event_title, e.description as event_description, 
               e.start_date as event_date, e.location as event_location, 
-              COALESCE(e.cover_url, e.image_url) as event_image,
+              e.image_url AS event_image,
               COALESCE(l.name, 'Geral') as lot_name,
               o.name as organization_name
        FROM event_tickets t
@@ -272,8 +281,6 @@ export const getTicketPass = async (event: APIGatewayProxyEvent): Promise<APIGat
 
 // GET /tickets/{id}/calendar.ics (Download de arquivo iCalendar para Apple / Android)
 export const getTicketCalendar = async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
-  const planAccess = await enforcePlanAccess(event, 'events.module_enabled');
-  if (planAccess) return planAccess;
   try {
     const auth = await requireAuth(event);
     if ('errorResponse' in auth) return auth.errorResponse;

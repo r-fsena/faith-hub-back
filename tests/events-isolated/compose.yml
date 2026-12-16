@@ -1,0 +1,20 @@
+name: faith-events-isolated-tests
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: faith-events-isolated-test-only
+      MYSQL_DATABASE: faith_events_test_guard
+      MYSQL_ROOT_HOST: '%'
+    ports:
+      - '127.0.0.1:53316:3306'
+    tmpfs:
+      - /var/lib/mysql:rw,nosuid,size=1g
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/01-events-test-guard.sql:ro
+    command: ['--skip-log-bin', '--character-set-server=utf8mb4', '--collation-server=utf8mb4_unicode_ci']
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '-h', 'localhost', '-pfaith-events-isolated-test-only']
+      interval: 3s
+      timeout: 3s
+      retries: 40

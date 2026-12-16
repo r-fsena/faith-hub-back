@@ -2,6 +2,7 @@ import { APIGatewayProxyEvent } from 'aws-lambda';
 import { query } from '../db';
 import { createHash } from 'crypto';
 import { applyContractEntitlements, COMMERCIAL_PLAN_IDS, ENTITLEMENT_KEYS, LEGACY_PLAN_IDS, readPlanContract } from './planCatalog';
+import { EVENT_FEATURES } from '../config/eventFeatures';
 
 export type EnvironmentScope = 'all' | 'development' | 'staging' | 'production';
 
@@ -123,6 +124,7 @@ export async function evaluateTenantFlags(
   );
 
   let flagsMap: Record<string, boolean> = {
+    ...Object.fromEntries(Object.keys(EVENT_FEATURES).map(key => [key, false])),
     [STUDIO_TWO_LEVEL_FLAG]: false,
     [CELL_GROUP_OFFERINGS_FLAG]: false,
     'system.saas_public_journey': false,
@@ -177,6 +179,7 @@ export async function evaluateTenantFlags(
   }
   const configsMap: Record<string, any> = {};
   const catalogMap: Map<string, { category: string; description: string; hasOverride: boolean }> = new Map();
+  for (const [key, description] of Object.entries(EVENT_FEATURES)) catalogMap.set(key, { category: 'Eventos', description, hasOverride: false });
   catalogMap.set(STUDIO_TWO_LEVEL_FLAG, { category: 'Studio', description: STUDIO_TWO_LEVEL_DESCRIPTION, hasOverride: false });
   catalogMap.set(CELL_GROUP_OFFERINGS_FLAG, {
     category: 'Pequenos grupos', description: CELL_GROUP_OFFERINGS_DESCRIPTION, hasOverride: false
@@ -229,10 +232,12 @@ export async function evaluateTenantFlags(
     // Offerings is an optional switch within the existing cell-group module, without changing contracts.
     const offeringsEnabled = flagsMap[CELL_GROUP_OFFERINGS_FLAG];
     const twoLevelEnabled = flagsMap[STUDIO_TWO_LEVEL_FLAG];
+    const eventRollout = Object.fromEntries(Object.keys(EVENT_FEATURES).map(key => [key, flagsMap[key]]));
     flagsMap = applyContractEntitlements(flagsMap, contract);
     // Presentation-only rollout switch: does not buy or enable any business module.
     flagsMap[STUDIO_TWO_LEVEL_FLAG] = twoLevelEnabled;
     flagsMap[CELL_GROUP_OFFERINGS_FLAG] = offeringsEnabled && !!contract.entitlements['cell_groups.module_enabled'];
+    for (const key of Object.keys(EVENT_FEATURES)) flagsMap[key] = !!eventRollout[key] && !!flagsMap['events.module_enabled'];
     for (const key of ENTITLEMENT_KEYS) {
       if (!catalogMap.has(key)) catalogMap.set(key, { category: 'Plano contratado', description: key, hasOverride: false });
     }
@@ -242,6 +247,10 @@ export async function evaluateTenantFlags(
     for (const key of ENTITLEMENT_KEYS) if (key !== 'system.saas_subscription_portal' && key !== 'system.plan_entitlements') flagsMap[key] = false;
   }
   if (trialExpired || flagsMap['cell_groups.module_enabled'] === false) flagsMap[CELL_GROUP_OFFERINGS_FLAG] = false;
+  if (trialExpired || flagsMap['events.module_enabled'] === false) for (const key of Object.keys(EVENT_FEATURES)) flagsMap[key] = false;
+  if (!flagsMap['events.commerce_v2']) for (const key of ['events.lot_auto_transition', 'events.public_checkout', 'events.caravan_sales', 'events.caravan_individual_signup']) flagsMap[key] = false;
+  if (!flagsMap['events.public_pages']) for (const key of ['events.public_checkout', 'events.page_builder', 'events.hero_carousel']) flagsMap[key] = false;
+  if (!flagsMap['events.caravan_sales']) flagsMap['events.caravan_individual_signup'] = false;
 
   // Build catalog array for admin UI
   const catalog = Array.from(catalogMap.entries()).map(([key, meta]) => ({
@@ -250,7 +259,7 @@ export async function evaluateTenantFlags(
     description: meta.description,
     enabled: Boolean(flagsMap[key]),
     hasOverride: meta.hasOverride,
-    contracted: contract ? (key === STUDIO_TWO_LEVEL_FLAG || Boolean(contract.entitlements[key === CELL_GROUP_OFFERINGS_FLAG ? 'cell_groups.module_enabled' : key])) : undefined,
+    contracted: contract ? (key === STUDIO_TWO_LEVEL_FLAG || Boolean(contract.entitlements[key === CELL_GROUP_OFFERINGS_FLAG ? 'cell_groups.module_enabled' : key in EVENT_FEATURES ? 'events.module_enabled' : key])) : undefined,
     config: configsMap[key] || null
   }));
 

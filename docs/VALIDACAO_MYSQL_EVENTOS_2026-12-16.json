@@ -1,0 +1,136 @@
+{
+  "release_id": "FH-EVENTS-DB-20261216-001",
+  "date": "2026-12-16",
+  "timezone": "America/Sao_Paulo",
+  "scope": "MySQL production schema only; no application deployment or real payment",
+  "status": "APPLIED_AND_VERIFIED",
+  "migration_id": "20261215_001_event_commerce",
+  "migration_checksum": "4089f97817aad7a0682a37379ab75d6bf8ab14508959e8b2b6ed8ab91ffdbf0c",
+  "migration_source_sha256": "230b662186e49260bf7dc6ff86b3b3531f6000a882e1e9aa85f4138c83612e91",
+  "mysql_version": "8.4.8",
+  "new_tables": 12,
+  "new_columns": 14,
+  "new_global_flags": 8,
+  "new_flags_enabled": false,
+  "legacy_rows_checked": {
+    "events": 7,
+    "event_lots": 8,
+    "event_tickets": 79
+  },
+  "legacy_rows_unchanged": true,
+  "legacy_columns_preserved": true,
+  "legacy_triggers_unchanged": 7,
+  "idempotency_verified": true,
+  "audit_success_records_added": 1,
+  "isolated_sql": {
+    "status": "PASSED_ISOLATED_RDS_MYSQL",
+    "checks": [
+      "faithful_empty_legacy_schema_and_all_seven_triggers",
+      "all_original_legacy_columns_preserved_and_new_table_ddl_fingerprints",
+      "original_migration_main_twice_marker_checksum_flags_audit_and_columns",
+      "concurrent_central_groups_shared_capacity_and_trigger_revision_no_double_debit",
+      "tenant_isolation",
+      "individual_join_consent_revocation_idempotency_and_flagoff_history",
+      "fake_pix_duplicate_confirmation_and_immutable_five_percent_snapshot",
+      "existing_paid_ticket_transfer_with_sale_flags_off_old_credential_revoked_and_no_second_stock_debit",
+      "refund_original_amount_and_fee_legacy_enum_and_capacity_release_once",
+      "real_legacy_tenant_trigger_rejects_mismatched_event_lot"
+    ],
+    "temporary_schema_removed": true,
+    "real_gateway_calls": 0
+  },
+  "backup": {
+    "id": "faith-hub-pre-events-20261216-001",
+    "status": "available",
+    "created_at": "2026-12-16T05:24:15.628000+00:00",
+    "automatic_retention_days": 7
+  },
+  "code_checks": {
+    "backend_types": "passed",
+    "backend_tests": {
+      "passed": 424,
+      "failed": 0
+    },
+    "studio_build": "passed",
+    "pwa_build": "passed",
+    "pwa_tests": {
+      "passed": 53,
+      "failed": 0
+    }
+  },
+  "application_deployed": false,
+  "live_event_receiving_configured": false,
+  "real_financial_calls": 0,
+  "remaining": [
+    "Homologação e configuração da conta central Asaas",
+    "Revisão operacional de timeout sem identificador de QR e conciliação/agenda/alarmes",
+    "Percentual efetivo e procedimento de repasse",
+    "Publicação autorizada de backend, Studio, PWA e runtime público; ativação posterior controlada"
+  ],
+  "evidence": [
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/application.json",
+      "sha256": "061d393b46c2f4b0be4a0ac03b3d1cb6529d953620dda740795d9d36dcea9625"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/apply-schema.cjs",
+      "sha256": "a4e1161d1ae3beaa482ad4fb43ffd395b266f5cbb7803809d4c3b495d688a572"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/authorization-and-impact.json",
+      "sha256": "23156106007bd5aedbfb63247d10fe78c44111e8dc265fa28af3498dc499fdfb"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/backend-tests.log",
+      "sha256": "624dbb9a8a8a51db8757868c6976a731812ccf95ae5869d0ea984df8a6c24e43"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/backup.cjs",
+      "sha256": "62bfe63d6538d10a21bbd019047a2369f5ea36fa69de7cda906c347906d92eb6"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/backup.json",
+      "sha256": "c658088b1fd25199ab90ef0f1916707c857c6300015e95004b568f9646bbece3"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/isolated-result.json",
+      "sha256": "0aa5b55935ef72b97c9bc9d4e47773ad1047656fb9178ccc069f790263335dcb"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/migration-plan.json",
+      "sha256": "24fff41ea6089b9e3ab959fef93b155c8582103f92a892cf6ffd326ba23ca94f"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/pwa-build.log",
+      "sha256": "405ac47061968ac0621b4d32dc30eaf48ee87dfe8d62516790466cbb42a5fcae"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/read-schema.cjs",
+      "sha256": "e90a13ccaa2db812eb905c4f7d3f5edf7f36999567bc22d38bfdd65e31f32ffb"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/read-trigger-dependencies.cjs",
+      "sha256": "f00ee962ed3fcd15e64f18b3144d9dba72dcf4e0a22681c8303ff1afd0c160ab"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/result-fh_events_verify_248a016e70639b8a.json",
+      "sha256": "0aa5b55935ef72b97c9bc9d4e47773ad1047656fb9178ccc069f790263335dcb"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/schema-before.json",
+      "sha256": "67fcdcd92c9544e0a1bf626028c0fe5fe125435ba75bd3dd48b77fe9d0fa18fe"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/studio-build.log",
+      "sha256": "e9696e88219364449a4abd285c9ce2bf3a83fb5f61bef704c1c0bc9345a9dd6d"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/test-rds-isolated.cjs",
+      "sha256": "10b615151142ef83ad878d49c2803734fa9b9f66bee49e2b5e154f68287356b6"
+    },
+    {
+      "path": ".release-evidence/FH-EVENTS-DB-20261216-001/trigger-dependencies.json",
+      "sha256": "5114faacb96eb89b41dd26c9dd985a580a063f2df6abb45c771ae6bafdd87c92"
+    }
+  ]
+}

@@ -3,8 +3,8 @@ import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { v4 as uuidv4 } from 'uuid';
 import * as path from 'path';
-import { apiResponse } from '../db';
-import { requireAuth, getAuthenticatedUser, enforceTenant } from '../services/authMiddleware';
+import { apiResponse, query } from '../db';
+import { requireAuth, getAuthenticatedUser, enforceTenant, enforceRole } from '../services/authMiddleware';
 import { logSecurityEvent } from '../services/auditLogService';
 import { checkRateLimit } from '../services/rateLimiter';
 
@@ -53,9 +53,19 @@ export const getUploadUrl = async (event: APIGatewayProxyEvent): Promise<APIGate
     if(!tenant.allowed)return tenant.errorResponse!;
     const orgId = tenant.effectiveOrgId;
 
-    const { filename, contentType, target_route, prefix } = event.queryStringParameters || {};
+    const { filename, contentType, target_route, prefix, size } = event.queryStringParameters || {};
     const type = (contentType || 'image/jpeg').toLowerCase();
     const folder = prefix || target_route || 'general';
+    if (!/^[a-z0-9][a-z0-9/_-]{0,180}$/i.test(folder) || folder.includes('//')) return apiResponse(400, { message: 'Pasta de upload inválida.' });
+    const pageMedia = folder.match(/^events\/([a-z0-9_-]{1,100})$/i);
+    if (pageMedia) {
+      const role = enforceRole(user, ['SUPERADMIN', 'PASTOR', 'ADMIN', 'LEADER']);
+      if (!role.allowed) return role.errorResponse!;
+      const { rows } = await query('SELECT campus_id FROM events WHERE organization_id = ? AND id = ?', [orgId, pageMedia[1]]);
+      if (!rows.length) return apiResponse(404, { message: 'Evento não encontrado.' });
+      if (rows[0].campus_id && !user.isSuperAdmin && !user.campusIds.includes('all') && !user.campusIds.includes(rows[0].campus_id)) return apiResponse(403, { message: 'Sem acesso a esta unidade.' });
+      if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(type) || !Number.isSafeInteger(Number(size)) || Number(size) < 1 || Number(size) > 10 * 1024 * 1024) return apiResponse(400, { message: 'Envie uma imagem JPG, PNG, WEBP ou GIF de até 10 MB.' });
+    }
 
     // 1. Validação de MIME Type
     if (!ALLOWED_MIME_TYPES.includes(type)) {
@@ -67,6 +77,7 @@ export const getUploadUrl = async (event: APIGatewayProxyEvent): Promise<APIGate
 
     // 2. Validação de Extensão
     let ext = filename ? path.extname(filename).toLowerCase() : '';
+    if (pageMedia && !({ 'image/jpeg': ['.jpg', '.jpeg'], 'image/png': ['.png'], 'image/webp': ['.webp'], 'image/gif': ['.gif'] } as Record<string, string[]>)[type]?.includes(ext)) return apiResponse(400, { message: 'A extensão não corresponde ao tipo da imagem.' });
     if (ext && FORBIDDEN_EXTENSIONS.includes(ext)) {
       return apiResponse(400, {
         error: 'FORBIDDEN_FILE_EXTENSION',
@@ -93,7 +104,8 @@ export const getUploadUrl = async (event: APIGatewayProxyEvent): Promise<APIGate
     const command = new PutObjectCommand({
       Bucket: bucketName,
       Key: uniqueKey,
-      ContentType: type
+      ContentType: type,
+      ...(pageMedia ? { ContentLength: Number(size) } : {})
     });
 
     // URL com expiração de 15 minutos (900s)

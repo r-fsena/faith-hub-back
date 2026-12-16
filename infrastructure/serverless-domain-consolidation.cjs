@@ -36,7 +36,7 @@ const DOMAIN_GROUPS = Object.freeze({
       'evaluateJoinRequest', 'addCellMember', 'removeCellMember', 'recordMeeting',
       'getCellMeetings', 'getCellMeetingDetails', 'getEvents', 'getEventById',
       'createOrUpdateEvent', 'deleteEvent', 'checkoutTicket', 'myTickets', 'scanTicket',
-      'getTicketPass', 'getTicketCalendar'
+      'getTicketPass', 'getTicketCalendar', 'eventPages', 'eventCommerce', 'eventPlatform'
     ]
   },
   tenantApi: {

@@ -155,17 +155,54 @@ test('Orders require authentication and ordinary members cannot select another o
 });
 test('Tickets reject an exhausted or foreign lot without committing or emitting an admission', async () => {
   for (const lots of [[], [{ id: 'lot-a', price: 15, available_capacity: 0 }]]) {
-    reset(); const state = transaction(async sql => sql.includes('FROM events WHERE') ? [{ id: 'event-a', organization_id: 'org-a' }] : sql.includes('FROM event_lots') ? lots : []);
+    reset(); const baseQuery = dbQuery;
+    dbQuery = async (sql, params) => sql.includes('SELECT campus_id FROM events') ? { rows: [{ campus_id: 'campus_sede' }] } : baseQuery(sql, params);
+    const state = transaction(async sql => sql.includes('FROM events WHERE') ? [{ id: 'event-a', organization_id: 'org-a' }] : sql.includes('FROM event_lots') ? lots : []);
     const result = await tickets.checkout(event({ event_id: 'event-a', lot_id: 'lot-a', organization_id: 'org-a', payment_method: 'PIX' }));
     assert.equal(result.statusCode, 409); assert.equal(state.commits, 0); assert.equal(state.writes.length, 0); assert.equal(state.releases, 1);
   }
 });
-test('Paid-event Pix registration remains pending; only a free lot is immediately released', async () => {
+test('Legacy checkout refuses unbacked paid registration and immediately releases only a free admission', async () => {
   for (const price of [20, 0]) {
-    reset(); const state = transaction(async sql => sql.includes('FROM events WHERE') ? [{ id: 'event-a', organization_id: 'org-a' }] : sql.includes('FROM event_lots') ? [{ id: 'lot-a', price, available_capacity: 1 }] : []);
+    reset(); const baseQuery = dbQuery;
+    dbQuery = async (sql, params) => sql.includes('SELECT campus_id FROM events') ? { rows: [{ campus_id: 'campus_sede' }] } : baseQuery(sql, params);
+    const state = transaction(async sql => sql.includes('FROM events WHERE') ? [{ id: 'event-a', organization_id: 'org-a' }] : sql.includes('FROM event_lots') ? [{ id: 'lot-a', price, available_capacity: 1 }] : { affectedRows: 1 });
     const result = await tickets.checkout(event({ event_id: 'event-a', organization_id: 'org-a', payment_method: 'PIX', user_id: 'victim' }));
-    assert.equal(result.statusCode, 201); assert.equal(JSON.parse(result.body).status, price ? 'PENDING' : 'PAID');
+    if (price) { assert.equal(result.statusCode, 409); assert.equal(state.writes.length, 0); assert.equal(state.commits, 0); assert.equal(state.releases, 1); continue; }
+    assert.equal(result.statusCode, 201); assert.equal(JSON.parse(result.body).status, 'PAID');
     assert.equal(state.writes.find(x => x.sql.includes('INSERT INTO event_tickets')).params[3], 'member-a'); assert.equal(state.commits, 1); assert.equal(state.releases, 1);
+  }
+});
+test('legacy checkout cannot reopen paused, archived, automatically closed or UTC-reviewed lots with commerce off', async () => {
+  for (const advanced of [{ status: 'PAUSED' }, { status: 'ARCHIVED' }, { status: '' }, { auto_closed_at: '2026-12-15 10:00:00' }, { sales_window_version: 2 }, { sales_window_version: 0 }]) {
+    reset(); const baseQuery = dbQuery;
+    dbQuery = async (sql, params) => sql.includes('SELECT campus_id FROM events') ? { rows: [{ campus_id: 'campus_sede' }] } : baseQuery(sql, params);
+    let selection;
+    const state = transaction(async sql => {
+      if (sql.includes('FROM events WHERE')) return [{ id: 'event-a', organization_id: 'org-a' }];
+      if (sql.includes('FROM event_lots')) {
+        selection = sql;
+        // Deliberately return the forbidden row even though the SQL filters it:
+        // the locked-row guard must reject it before stock or credential writes.
+        return [{ id: 'lot-a', price: 0, available_capacity: 1, ...advanced }];
+      }
+      return { affectedRows: 1 };
+    });
+    assert.equal((await tickets.checkout(event({ event_id: 'event-a', lot_id: 'lot-a', organization_id: 'org-a' }))).statusCode, 409);
+    assert.match(selection, /COALESCE\(l\.status, 'ACTIVE'\) = 'ACTIVE'/);
+    assert.match(selection, /l\.auto_closed_at IS NULL/);
+    assert.match(selection, /COALESCE\(l\.sales_window_version, 1\) = 1/);
+    assert.equal(state.commits, 0); assert.equal(state.rollbacks, 1); assert.equal(state.writes.length, 0); assert.equal(state.releases, 1);
+  }
+});
+test('legacy checkout preserves active v1 and absent or null legacy defaults with commerce off', async () => {
+  for (const legacy of [{}, { status: 'ACTIVE', auto_closed_at: null, sales_window_version: 1 }, { status: null, auto_closed_at: null, sales_window_version: null }]) {
+    reset(); const baseQuery = dbQuery;
+    dbQuery = async (sql, params) => sql.includes('SELECT campus_id FROM events') ? { rows: [{ campus_id: 'campus_sede' }] } : baseQuery(sql, params);
+    const state = transaction(async sql => sql.includes('FROM events WHERE') ? [{ id: 'event-a', organization_id: 'org-a' }] : sql.includes('FROM event_lots') ? [{ id: 'lot-a', price: 0, available_capacity: 1, ...legacy }] : { affectedRows: 1 });
+    const result = await tickets.checkout(event({ event_id: 'event-a', lot_id: 'lot-a', organization_id: 'org-a' }));
+    assert.equal(result.statusCode, 201); assert.equal(JSON.parse(result.body).status, 'PAID');
+    assert.equal(state.commits, 1); assert.equal(state.rollbacks, 0); assert.equal(state.writes.filter(write => write.sql.includes('INSERT INTO event_tickets')).length, 1); assert.equal(state.releases, 1);
   }
 });
 test('Scanner refuses canceled tickets and MEMBER role', async () => {
@@ -179,6 +216,31 @@ test('Ticket listing ignores email, phone and user_id supplied by another person
   const query = calls.find(call => call.sql.includes('FROM event_tickets'));
   assert.deepEqual(query.params, ['org-a', 'org-a', 'member-a']);
   assert.equal((await tickets.getTicketPass(event({}, { headers: {}, pathParameters: { id: 't' } }))).statusCode, 401);
+});
+test('legacy ticket history and pass use supported event image columns and verified owner scope with sales off', async () => {
+  // Public schema contract fixture: image_url exists; cover_url does not. This
+  // rejects unknown event projections instead of returning rows for any SQL.
+  const eventColumns = new Set(['id', 'organization_id', 'title', 'description', 'start_date', 'location', 'image_url']);
+  for (const image of ['https://media.example.test/event.jpg', null]) {
+    reset();
+    dbQuery = async (sql, params) => {
+      if (sql.includes('FROM members')) return { rows: [member] };
+      if (!sql.includes('FROM event_tickets')) return { rows: [] };
+      for (const [, column] of sql.matchAll(/\be\.(\w+)/g)) assert.ok(eventColumns.has(column), 'Unknown events column: ' + column);
+      assert.match(sql, /e\.image_url AS event_image/);
+      assert.deepEqual(params.slice(0, 3), ['org-a', 'org-a', 'member-a']);
+      return { rows: [{ id: 'legacy-ticket', user_id: 'member-a', organization_id: 'org-a', event_title: 'Evento legado', event_date: '2026-12-30 10:00:00', event_description: 'Descrição', event_location: 'Local', event_image: image, short_code: 'FH-123456', attendee_name: 'Participante', status: 'PAID' }] };
+    };
+    const listing = await tickets.myTickets(event({}, { queryStringParameters: { organization_id: 'org-a', user_id: 'other-user' } }));
+    assert.equal(listing.statusCode, 200); assert.equal(JSON.parse(listing.body).data[0].event_image, image);
+    const pass = await tickets.getTicketPass(event({}, { pathParameters: { id: 'legacy-ticket' } }));
+    assert.equal(pass.statusCode, 200); assert.equal(JSON.parse(pass.body).data.event_image, image);
+    assert.deepEqual(calls.find(call => call.sql.includes('LIMIT 1') && call.sql.includes('FROM event_tickets')).params, ['org-a', 'org-a', 'member-a', 'legacy-ticket', 'legacy-ticket']);
+    assert.ok(!calls.some(call => /tenant_feature_flags|INSERT|UPDATE|DELETE/.test(call.sql)));
+    const count = calls.length;
+    assert.equal((await tickets.myTickets(event({}, { queryStringParameters: { organization_id: 'org-b' } }))).statusCode, 403);
+    assert.ok(calls.slice(count).every(call => !call.sql.includes('FROM event_tickets')));
+  }
 });
 test('Public prayer listing cannot adopt another identity to read confidential requests', async () => {
   reset(); await prayers.getPrayers(event({}, { headers: {}, queryStringParameters: { organization_id: 'org-a', user_id: 'victim' } }));
