@@ -1,3 +1,5 @@
+import { eventFinancialReconciliation } from '../services/eventFinancialReconciliation';
+import { EventPaymentInboxError } from '../config/eventPaymentInbox';
 import { eventCaravans } from '../services/eventCaravanService';
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { apiResponse, query } from '../db';
@@ -71,6 +73,13 @@ export const eventCommerceHandler = async (event: APIGatewayProxyEvent): Promise
         const path = ((event as any).rawPath || event.path || '').replace(/\/$/, ''), method = event.httpMethod || (event as any).requestContext?.http?.method;
         if (method === 'OPTIONS')
             return corsPreflight();
+        const recipientWebhook = path.match(/\/event-payments\/recipients\/([a-zA-Z0-9_-]{1,64})\/([a-zA-Z0-9_-]{1,64})\/webhook$/);
+        if (recipientWebhook && method === 'POST') {
+            if (Buffer.byteLength(event.body || '', 'utf8') > 262144) return apiResponse(413, { error: 'PAYLOAD_TOO_LARGE' });
+            const rate = await checkRateLimit(event, { maxRequests: 120, windowSeconds: 60, identifierPrefix: 'event_recipient_webhook' });
+            if (!rate.allowed) return rate.errorResponse!;
+            return apiResponse(200, await eventFinancialReconciliation.receive(recipientWebhook[1], recipientWebhook[2], header(event, 'asaas-access-token') || '', bodyOf(event)), { 'Cache-Control': 'no-store' });
+        }
         const webhook = path.match(/\/event-payments\/webhook\/([^/]+)$/);
         if (webhook && method === 'POST') {
             if ((event.body || '').length > 262144)
@@ -168,6 +177,7 @@ export const eventCommerceHandler = async (event: APIGatewayProxyEvent): Promise
         return apiResponse(404, { error: 'ROUTE_NOT_FOUND' });
     }
     catch (error) {
+        if (error instanceof EventPaymentInboxError) return apiResponse(error.status, { error: error.code, message: error.message });
         if (error instanceof EventCommerceError)
             return apiResponse(error.status, { error: error.code, message: error.message, ...error.extra });
         // Do not expose gateway payloads, secrets, participant data or database errors.

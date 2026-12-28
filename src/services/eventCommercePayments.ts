@@ -12,6 +12,8 @@ export interface EventReceiver {
     enabled: number;
     reservation_minutes: number;
     max_pix_validity_minutes?: number;
+    /** Server-resolved in-memory context. Never serialized in an order or API response. */
+    split_context?: any;
 }
 export interface EventPayment {
     id: string;
@@ -24,6 +26,13 @@ export interface EventPayment {
     pix_qrcode_image?: string;
     expires_at?: string;
     refunded_cents?: number;
+    kind?: 'STATIC_PIX' | 'CHARGE_PIX';
+    net_value_cents?: number;
+    gateway_cost_cents?: number;
+    financial_review?: boolean;
+    deleted?: boolean;
+    escrow_held?: boolean;
+    splits?: { id: string; wallet_id: string; status: string; amount_cents?: number; reason_code?: string }[];
     refunds?: {
         reference: string;
         cents: number;
@@ -51,6 +60,10 @@ export function validPaymentForOrder(payment: EventPayment, order: any): boolean
 export const isSettledEventPayment = (status: string) => status === 'RECEIVED';
 /** Dedicated tenant receiver only. Never falls back to SaaS billing credentials. */
 export async function loadEventPaymentAdapter(receiver: EventReceiver, loadSecret?: (arn: string) => Promise<string>): Promise<EventPaymentAdapter> {
+    if (receiver?.ownership_type === 'TENANT_SPLIT') {
+        const { loadEventSplitPaymentAdapter } = await import('./eventSplitPayments');
+        return loadEventSplitPaymentAdapter(receiver);
+    }
     if (!receiver || Number(receiver.enabled) !== 1 || receiver.organization_id !== 'global' || receiver.provider !== 'ASAAS' || receiver.ownership_type !== 'PLATFORM_CENTRAL' || !receiver.secret_arn || !receiver.account_id)
         throw new EventCommerceError(503, 'EVENT_PAYMENT_UNAVAILABLE', 'O recebimento deste evento não está configurado.');
     const read = loadSecret || (async (arn) => {

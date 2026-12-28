@@ -1,5 +1,7 @@
 import { caravanInviteToken, individualCaravanEnabled, lockIndividualCaravanJoin } from './eventCaravanService';
-import { loadEventSettlementPolicy, buildEventSettlementSnapshot, persistEventSettlement, confirmEventSettlement, refundEventSettlementItem, holdEventSettlement } from './eventSettlementService';
+import { eventSplitCommerce } from './eventSplitCommerceService';
+import { recordAuthoritativeEventSplits } from './eventPaymentInboxService';
+import { loadEventSettlementPolicy, buildEventSettlementSnapshot, persistEventSettlement, confirmEventSettlement, refundEventSettlementItem, holdEventSettlement, cancelEventSettlement } from './eventSettlementService';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { getConnection, query } from '../db';
 import { AuthUser } from './authMiddleware';
@@ -21,6 +23,7 @@ interface CommerceDependencies {
     adapter: (r: EventReceiver) => Promise<EventPaymentAdapter>;
     now: () => number;
     audit: typeof logSecurityEvent;
+    split: typeof eventSplitCommerce;
     settlement: {
         load: typeof loadEventSettlementPolicy;
         build: typeof buildEventSettlementSnapshot;
@@ -28,9 +31,10 @@ interface CommerceDependencies {
         confirm: typeof confirmEventSettlement;
         refund: typeof refundEventSettlementItem;
         hold: typeof holdEventSettlement;
+        cancel?: typeof cancelEventSettlement;
     };
 }
-const defaults: CommerceDependencies = { connection: getConnection, read: query, features: resolveEventFeatures, adapter: loadEventPaymentAdapter, now: Date.now, audit: logSecurityEvent, settlement: { load: loadEventSettlementPolicy, build: buildEventSettlementSnapshot, persist: persistEventSettlement, confirm: confirmEventSettlement, refund: refundEventSettlementItem, hold: holdEventSettlement } };
+const defaults: CommerceDependencies = { connection: getConnection, read: query, features: resolveEventFeatures, adapter: loadEventPaymentAdapter, now: Date.now, audit: logSecurityEvent, split: eventSplitCommerce, settlement: { load: loadEventSettlementPolicy, build: buildEventSettlementSnapshot, persist: persistEventSettlement, confirm: confirmEventSettlement, refund: refundEventSettlementItem, hold: holdEventSettlement, cancel: cancelEventSettlement } };
 const dateSql = (n: number) => new Date(n).toISOString().slice(0, 23).replace('T', ' ');
 const iso = (v: any) => v == null ? null : new Date(sqlInstant(v)!).toISOString();
 const json = (v: any) => typeof v === 'string' ? JSON.parse(v) : v;
@@ -71,11 +75,13 @@ export function selectEventOffers(event: any, lots: any[], utcNow: number, legac
 export function createEventCommerceService(overrides: Partial<CommerceDependencies> = {}) {
     const d = { ...defaults, ...overrides };
     const q = async (c: any, sql: string, p: any[]) => { const [r] = await c.query(sql, p); return r as any; };
-    const tx = async <T>(fn: (c: any) => Promise<T>): Promise<T> => {
+    const tx = async <T>(fn: (c: any) => Promise<T>, signal?: AbortSignal): Promise<T> => {
         const c = await d.connection();
         try {
+            signal?.throwIfAborted();
             await c.beginTransaction();
             const r = await fn(c);
+            signal?.throwIfAborted();
             await c.commit();
             return r;
         }
@@ -111,6 +117,11 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
         if (r.rows.length !== 1)
             fail(503, 'EVENT_PAYMENT_UNAVAILABLE', 'O recebimento deste evento não está configurado.');
         return r.rows[0] as EventReceiver;
+    };
+    const orderReceiver = async (org: string, order: any): Promise<EventReceiver | null> => {
+        if (order.payment_flow === 'CHARGE_PIX') return d.split.receiverForOrder(org, order);
+        const rows = await d.read('SELECT * FROM event_payment_receivers WHERE organization_id = ? AND id = ? AND enabled = 1', ['global', order.receiver_id]);
+        return rows.rows.length === 1 ? rows.rows[0] : null;
     };
     const lockEvent = async (c: any, org: string, id: string) => {
         const rows = await q(c, eventSelect + ' FOR UPDATE', [org, id]);
@@ -196,9 +207,11 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
         if (!pre.rows.length)
             fail(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
         const f = await assertFeatures(org, pre.rows[0].campus_id);
+        const splitMode = !!f.flags['events.split_payments'] || !!f.flags['events.financial_bindings'];
         let paid = false;
         try {
-            const r = await receiver(org);
+            if (splitMode && (!f.flags['events.split_payments'] || !f.flags['events.financial_bindings'] || !f.flags['events.payment_inbox'])) fail(503, 'EVENT_SPLIT_DISABLED', 'O recebimento com split está indisponível.');
+            const r = splitMode ? await d.split.prepareReceiver(org, pre.rows[0]) : await receiver(org);
             await d.adapter(r);
             if (f.flags['events.paid_ticketing']) {
                 await d.settlement.load(org);
@@ -214,7 +227,7 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
             const clock = await q(c, `SELECT DATE_FORMAT(NOW(),'%Y-%m-%d %H:%i:%s') AS legacy_now`, []);
             const lots = await currentLots(c, org, e, f, clock[0].legacy_now);
             const available = await capacity(c, org, e), caravan = !!f.flags['events.caravan_sales'] && !!Number(e.caravan_enabled);
-            return { event_id: id, organization_id: org, campus_id: e.campus_id, offers: lots.map(l => ({ lot_id: l.id, name: l.name, category_id: l.category_id || null, category_name: l.category_id || null, price_cents: moneyCents(l.price), available_capacity: Math.max(0, Math.min(Number(l.available_capacity), available)), offer_version: lotOfferVersion(e, l) })), caravan_enabled: caravan, caravan_individual_enabled: individualCaravanEnabled(f, e), caravan_rules: { min_size: Number(e.caravan_min_size || 2), max_size: Number(e.caravan_max_size || 50), discount_bps: caravan ? Number(e.caravan_discount_bps || 0) : 0 }, buyer_limit: Number(e.caravan_max_per_buyer || 100), max_quantity: caravan ? Number(e.caravan_max_size || 50) : 1, can_checkout: true, payment_methods: paid ? ['FREE', 'PIX'] : ['FREE'], buyer_auth_required: true };
+            return { event_id: id, organization_id: org, campus_id: e.campus_id, offers: lots.map(l => ({ lot_id: l.id, name: l.name, category_id: l.category_id || null, category_name: l.category_id || null, price_cents: moneyCents(l.price), available_capacity: Math.max(0, Math.min(Number(l.available_capacity), available)), offer_version: lotOfferVersion(e, l) })), caravan_enabled: caravan, caravan_individual_enabled: individualCaravanEnabled(f, e), caravan_rules: { min_size: Number(e.caravan_min_size || 2), max_size: Number(e.caravan_max_size || 50), discount_bps: caravan ? Number(e.caravan_discount_bps || 0) : 0 }, buyer_limit: Number(e.caravan_max_per_buyer || 100), max_quantity: caravan ? Number(e.caravan_max_size || 50) : 1, can_checkout: true, payment_methods: paid ? ['FREE', 'PIX'] : ['FREE'], buyer_document_required: paid && splitMode, buyer_auth_required: true };
         });
     }
     async function createOrder(raw: any, access: CommerceAccess) {
@@ -261,7 +274,10 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
         if (moneyCents(lotPre.rows[0].price) > 0) {
             if (!pf.flags['events.paid_ticketing'])
                 fail(409, 'PAID_TICKETING_DISABLED', 'As inscrições pagas estão indisponíveis.');
-            rec = await receiver(org);
+            const splitMode = !!pf.flags['events.split_payments'] || !!pf.flags['events.financial_bindings'];
+            if (splitMode && (!pf.flags['events.split_payments'] || !pf.flags['events.financial_bindings'] || !pf.flags['events.payment_inbox'])) fail(503, 'EVENT_SPLIT_DISABLED', 'O recebimento com split está indisponível.');
+            if (splitMode && !/^\d{11}$/.test(buyer.cpf)) fail(400, 'BUYER_CPF_REQUIRED', 'Informe o CPF do comprador para gerar o Pix.');
+            rec = splitMode ? await d.split.prepareReceiver(org, pre.rows[0]) : await receiver(org);
             adapter = await d.adapter(rec);
             policy = await d.settlement.load(org);
         }
@@ -332,7 +348,12 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
             if (total > 0) {
                 if (!policy)
                     fail(503, 'EVENT_SETTLEMENT_UNAVAILABLE', 'Política financeira indisponível.');
-                await d.settlement.persist(c, org, orderId, d.settlement.build(policy!, amounts), itemIds);
+                const financialSnapshot = d.settlement.build(policy!, amounts);
+                await d.settlement.persist(c, org, orderId, financialSnapshot, itemIds);
+                if (rec?.ownership_type === 'TENANT_SPLIT') {
+                    await d.split.persistOrder(c, rec, { id: orderId, event_id: id, campus_id: e.campus_id || null }, financialSnapshot);
+                    await q(c, "UPDATE event_orders SET payment_flow='CHARGE_PIX' WHERE organization_id = ? AND id = ?", [org, orderId]);
+                }
             }
             const o = await orderRows(c, org, orderId);
             if (!total) {
@@ -403,7 +424,8 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
                 fail(403, 'STAFF_SCOPE_FORBIDDEN', 'Acesso não permitido a este evento.');
             if (e.campus_id !== before.rows[0].campus_id)
                 fail(409, 'EVENT_CHANGED', 'Atualize o evento.');
-            const orders = await q(c, `SELECT id FROM event_orders WHERE organization_id = ? AND event_id = ? ORDER BY created_at DESC LIMIT 100`, [org, eventId]);
+            const restricted = !user.isSuperAdmin && !user.campusIds.includes('all');
+            const orders = await q(c, `SELECT id FROM event_orders WHERE organization_id = ? AND event_id = ?${restricted ? ' AND campus_id IN (?)' : ''} ORDER BY created_at DESC LIMIT 100`, [org, eventId, ...(restricted ? [user.campusIds] : [])]);
             const data = [];
             for (const o of orders)
                 data.push(await display(c, await orderRows(c, org, o.id), { buyer: { subject: user.userId, email: user.email, name: user.name }, member: user }, user));
@@ -455,6 +477,7 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
                 return { refund: false };
             if (item.status !== 'CANCEL_REQUESTED')
                 fail(409, 'CANCEL_REQUEST_REQUIRED', 'Registre primeiro a solicitação de cancelamento.');
+            if (o.payment_flow === 'CHARGE_PIX' && Number(item.amount_cents) > 0) fail(409, 'SPLIT_REFUND_REQUIRES_REVIEW', 'O estorno desta cobrança exige o fluxo financeiro de reversão. A solicitação foi preservada.');
             if (item.ticket_id)
                 await q(c, `UPDATE event_tickets SET status='CANCELED' WHERE organization_id = ? AND id = ? AND status='PAID'`, [org, item.ticket_id]);
             const amount = Number(item.amount_cents), reference = 'fh-refund:' + item.id;
@@ -562,7 +585,8 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
         eventId: string;
         type: string;
         hash: string;
-    }) {
+    }, signal?: AbortSignal) {
+        signal?.throwIfAborted();
         const hint = (await d.read(`SELECT event_id FROM event_orders WHERE organization_id = ? AND id = ?`, [org, orderId])).rows[0];
         if (!hint)
             fail(404, 'ORDER_NOT_FOUND', 'Compra não encontrada.');
@@ -570,6 +594,7 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
         const features = await d.features(org, before.rows[0]?.campus_id);
         return tx(async (c) => {
             const e = await lockEvent(c, org, hint.event_id), o = await orderRows(c, org, orderId, true);
+            signal?.throwIfAborted();
             if (e.campus_id !== before.rows[0]?.campus_id)
                 fail(409, 'EVENT_CHANGED', 'A unidade do evento precisa ser conciliada.');
             if (notification) {
@@ -582,23 +607,48 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
             }
             if (!validPaymentForOrder(payment, o) || o.receiver_id !== (notification?.receiverId || o.receiver_id))
                 fail(409, 'PAYMENT_CORRELATION_FAILED', 'Pagamento não corresponde à compra.');
+            const stale = o.payment_status === 'REFUNDED' && payment.status !== 'REFUNDED'
+                || o.payment_status === 'RECEIVED' && ['PENDING', 'OVERDUE', 'CONFIRMED', 'DELETED', 'AWAITING_PAYMENT'].includes(payment.status)
+                || ['REFUND_REQUESTED', 'REFUND_IN_PROGRESS'].includes(o.payment_status) && ['PENDING', 'OVERDUE', 'CONFIRMED', 'DELETED', 'AWAITING_PAYMENT', 'RECEIVED'].includes(payment.status)
+                || o.payment_status === 'REFUND_IN_PROGRESS' && payment.status === 'REFUND_REQUESTED';
+            if (stale) {
+                if (notification) await q(c, `INSERT INTO event_payment_events(id,organization_id,receiver_id,provider_event_id,payment_id,payload_hash,event_type,status) VALUES (?,?,?,?,?,?,?,'PROCESSED')`, [randomUUID(), org, notification.receiverId, notification.eventId, payment.id, notification.hash, notification.type]);
+                return { processed: true, stale: true };
+            }
             await q(c, `UPDATE event_orders SET payment_id=?,gateway_qr_id=COALESCE(gateway_qr_id,?),payment_status=? WHERE organization_id = ? AND id = ?`, [payment.id, payment.gateway_qr_id, payment.status, org, orderId]);
             const its = await items(c, org, orderId, true);
+            if (payment.kind === 'CHARGE_PIX') {
+                await recordAuthoritativeEventSplits(c, { organization_id: org, environment: eventEnvironment() as any, receiver_id: o.receiver_id, issuer_account_id: String((await q(c, 'SELECT issuer_account_id FROM event_order_financials WHERE organization_id = ? AND environment = ? AND order_id = ?', [org, eventEnvironment(), orderId]))[0]?.issuer_account_id || '') }, { id: orderId, campus_id: o.campus_id || null }, { id: payment.id, splits: payment.splits || [], escrow_held: payment.escrow_held }, new Date(d.now()), d.audit);
+                await q(c, 'UPDATE event_order_financials SET payment_id=?,gateway_cost_cents=COALESCE(?,gateway_cost_cents),financial_status=?,updated_at=UTC_TIMESTAMP(3) WHERE organization_id = ? AND environment = ? AND order_id = ?', [payment.id, payment.gateway_cost_cents ?? null, payment.status === 'REFUNDED' ? 'REFUNDED' : payment.deleted && ['PENDING', 'OVERDUE', 'DELETED'].includes(payment.status) ? 'CANCELLED' : payment.financial_review ? 'REVIEW' : payment.escrow_held ? 'HELD' : ['REFUND_REQUESTED', 'REFUND_IN_PROGRESS'].includes(payment.status) ? 'REFUND_PENDING' : isSettledEventPayment(payment.status) ? 'RECEIVED' : 'PENDING', org, eventEnvironment(), orderId]);
+                if (OPEN_ORDERS.includes(o.status) && !payment.deleted && payment.status === 'PENDING' && payment.pix_copy_paste && sqlInstant(o.expires_at)! > d.now()) {
+                    await q(c, "UPDATE event_orders SET status='AWAITING_PAYMENT',payment_payload=? WHERE organization_id = ? AND id = ?", [JSON.stringify({ pix_copy_paste: payment.pix_copy_paste, pix_qrcode_image: payment.pix_qrcode_image }), org, orderId]);
+                }
+            }
+            if (payment.kind === 'CHARGE_PIX' && payment.deleted && ['PENDING', 'OVERDUE', 'DELETED'].includes(payment.status) && OPEN_ORDERS.includes(o.status) && its.every((item: any) => !item.ticket_id)) {
+                for (const item of its) {
+                    await releaseItem(c, org, item);
+                    await q(c, "UPDATE event_order_items SET status='EXPIRED',transfer_token_hash=NULL WHERE organization_id = ? AND id = ? AND status='RESERVED'", [org, item.id]);
+                }
+                await d.settlement.cancel?.(c, org, orderId);
+                await q(c, "UPDATE event_orders SET status='EXPIRED',payment_payload=NULL WHERE organization_id = ? AND id = ?", [org, orderId]);
+                await audit(c, org, null, 'EVENT_CHARGE_CLOSED_UNPAID', orderId, { payment_id: payment.id }, o.campus_id || null);
+            }
             if (isSettledEventPayment(payment.status) || payment.status === 'REFUNDED')
-                await d.settlement.confirm(c, org, orderId, payment.id);
+                await d.settlement.confirm(c, org, orderId, payment.id, payment.gateway_cost_cents);
             if (isSettledEventPayment(payment.status) && OPEN_ORDERS.includes(o.status)) {
                 const issued = Number(payment.refunded_cents || 0) === 0 && await issue(c, o);
                 if (!issued)
                     await d.settlement.hold(c, org, orderId);
                 await q(c, `UPDATE event_orders SET status=?,payment_payload=NULL WHERE organization_id = ? AND id = ?`, [issued ? 'PAID' : 'PAID_NEEDS_REVIEW', org, orderId]);
-                await audit(c, org, null, issued ? 'EVENT_ORDER_PAID' : 'EVENT_PAYMENT_CAPACITY_REVIEW', orderId, { payment_id: payment.id, total_cents: payment.amount_cents }, e.campus_id);
+                await audit(c, org, null, issued ? 'EVENT_ORDER_PAID' : 'EVENT_PAYMENT_CAPACITY_REVIEW', orderId, { payment_id: payment.id, total_cents: payment.amount_cents }, o.campus_id || null);
             }
             else if (isSettledEventPayment(payment.status) && ['EXPIRED', 'CANCELLED'].includes(o.status)) {
                 // Never take stock from another buyer after a late or previously released payment.
                 await d.settlement.hold(c, org, orderId);
                 await q(c, `UPDATE event_orders SET status='PAID_NEEDS_REVIEW',payment_payload=NULL WHERE organization_id = ? AND id = ?`, [org, orderId]);
-                await audit(c, org, null, 'EVENT_PAYMENT_CAPACITY_REVIEW', orderId, { payment_id: payment.id }, e.campus_id);
+                await audit(c, org, null, 'EVENT_PAYMENT_CAPACITY_REVIEW', orderId, { payment_id: payment.id }, o.campus_id || null);
             }
+            if (payment.financial_review && (isSettledEventPayment(payment.status) || payment.status === 'REFUNDED')) await d.settlement.hold(c, org, orderId);
             if (isSettledEventPayment(payment.status)) {
                 const clock = await q(c, `SELECT DATE_FORMAT(NOW(),'%Y-%m-%d %H:%i:%s') AS legacy_now`, []);
                 await currentLots(c, org, e, features, clock[0].legacy_now);
@@ -611,7 +661,7 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
                     await releaseItem(c, org, item);
                     await q(c, `UPDATE event_order_items SET status='REFUNDED' WHERE organization_id = ? AND id = ? AND status='REFUND_PROCESSING'`, [org, item.id]);
                     completed++;
-                    await audit(c, org, null, 'EVENT_ITEM_REFUNDED', orderId, { item_id: item.id, amount_cents: Number(item.amount_cents) }, e.campus_id);
+                    await audit(c, org, null, 'EVENT_ITEM_REFUNDED', orderId, { item_id: item.id, amount_cents: Number(item.amount_cents) }, o.campus_id || null);
                 }
             }
             const verifiedRefunded = Number(payment.refunded_cents || 0);
@@ -619,7 +669,7 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
             if (payment.status !== 'REFUNDED' && (verifiedRefunded > linkedRefunded || verifiedRefunded < Number(o.refund_cents || 0))) {
                 await d.settlement.hold(c, org, orderId);
                 await q(c, `UPDATE event_orders SET status='PAID_NEEDS_REVIEW',refund_cents=? WHERE organization_id = ? AND id = ?`, [verifiedRefunded, org, orderId]);
-                await audit(c, org, null, 'EVENT_REFUND_ALLOCATION_REVIEW', orderId, { payment_id: payment.id, verified_refunded_cents: verifiedRefunded, linked_refunded_cents: linkedRefunded }, e.campus_id);
+                await audit(c, org, null, 'EVENT_REFUND_ALLOCATION_REVIEW', orderId, { payment_id: payment.id, verified_refunded_cents: verifiedRefunded, linked_refunded_cents: linkedRefunded }, o.campus_id || null);
             }
             if (Number(payment.refunded_cents || 0) > Number(o.total_cents))
                 fail(409, 'REFUND_MISMATCH', 'Estorno exige revisão.');
@@ -635,14 +685,14 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
                     await q(c, `UPDATE event_order_items SET status='REFUNDED',transfer_token_hash=NULL WHERE organization_id = ? AND id = ?`, [org, item.id]);
                 }
                 await q(c, `UPDATE event_orders SET status='REFUNDED',refund_cents=? WHERE organization_id = ? AND id = ?`, [Number(o.total_cents), org, orderId]);
-                await audit(c, org, null, 'EVENT_ORDER_REFUNDED', orderId, { payment_id: payment.id }, e.campus_id);
+                await audit(c, org, null, 'EVENT_ORDER_REFUNDED', orderId, { payment_id: payment.id }, o.campus_id || null);
             }
             else if (completed)
                 await q(c, `UPDATE event_orders SET refund_cents=? WHERE organization_id = ? AND id = ?`, [Number(payment.refunded_cents || 0), org, orderId]);
             if (notification)
                 await q(c, `INSERT INTO event_payment_events(id,organization_id,receiver_id,provider_event_id,payment_id,payload_hash,event_type,status) VALUES (?,?,?,?,?,?,?,'PROCESSED')`, [randomUUID(), org, notification.receiverId, notification.eventId, payment.id, notification.hash, notification.type]);
             return { processed: true };
-        });
+        }, signal);
     }
     async function webhook(receiverId: string, token: string, body: any) {
         if (!commerceId(receiverId))
@@ -682,10 +732,9 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
         const o = rows.rows[0];
         if (!o.receiver_id)
             return { status: o.status };
-        const rs = await d.read(`SELECT * FROM event_payment_receivers WHERE organization_id = ? AND id = ? AND enabled = 1`, ['global', o.receiver_id]);
-        if (rs.rows.length !== 1)
-            return { status: 'RECEIVER_REVIEW_REQUIRED' };
-        const a = await d.adapter(rs.rows[0]);
+        const storedReceiver = await orderReceiver(org, o);
+        if (!storedReceiver) return { status: 'RECEIVER_REVIEW_REQUIRED' };
+        const a = await d.adapter(storedReceiver);
         let payment: EventPayment | null;
         try {
             payment = o.payment_id ? await a.inspect(o.payment_id) : await a.findOrder(o);
@@ -693,35 +742,38 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
         catch {
             return { status: 'RECONCILIATION_REQUIRED' };
         }
-        if (payment) {
+        if (payment && (payment.kind !== 'CHARGE_PIX' || !payment.deleted && (!OPEN_ORDERS.includes(o.status) || sqlInstant(o.expires_at)! > d.now()) || isSettledEventPayment(payment.status) || payment.status === 'REFUNDED')) {
             await applyPayment(org, orderId, payment);
             return { status: payment.status };
         }
         if (!OPEN_ORDERS.includes(o.status) || sqlInstant(o.expires_at)! > d.now())
             return { status: o.status };
         // A create timeout has no recoverable QR identifier. Retain the reservation for operator reconciliation.
-        if (!o.gateway_qr_id)
+        const cancellable = o.gateway_qr_id || (payment?.kind === 'CHARGE_PIX' ? payment.gateway_qr_id : null);
+        if (!cancellable)
             return { status: 'UNKNOWN_QR_REVIEW_REQUIRED' };
+        if (payment?.kind === 'CHARGE_PIX') await applyPayment(org, orderId, payment);
         try {
-            await a.cancel(o.gateway_qr_id);
+            await a.cancel(cancellable);
             payment = await a.findOrder(o);
         }
         catch {
             return { status: 'RECONCILIATION_REQUIRED' };
         }
-        if (payment) {
+        if (payment && !payment.deleted) {
             await applyPayment(org, orderId, payment);
             return { status: payment.status };
         }
         await tx(async (c) => {
             await lockEvent(c, org, o.event_id);
             const current = await orderRows(c, org, orderId, true);
-            if (!OPEN_ORDERS.includes(current.status) || current.payment_id)
+            if (!OPEN_ORDERS.includes(current.status) || current.payment_id && current.payment_flow !== 'CHARGE_PIX')
                 return;
             for (const item of await items(c, org, orderId, true)) {
                 await releaseItem(c, org, item);
                 await q(c, `UPDATE event_order_items SET status='EXPIRED',transfer_token_hash=NULL WHERE organization_id = ? AND id = ? AND status='RESERVED'`, [org, item.id]);
             }
+            await d.settlement.cancel?.(c, org, orderId);
             await q(c, `UPDATE event_orders SET status='EXPIRED',payment_payload=NULL WHERE organization_id = ? AND id = ?`, [org, orderId]);
             await audit(c, org, null, 'EVENT_ORDER_EXPIRED', orderId, { gateway_qr_id: o.gateway_qr_id });
         });
@@ -748,7 +800,7 @@ export function createEventCommerceService(overrides: Partial<CommerceDependenci
         }
         return { results };
     }
-    return { offers, createOrder, getOrder: privateOrder, myOrders, staffOrders, myCaravans, cancelItem, transferItem, acceptTransfer, webhook, reconcileOrder, reconcileOrganization };
+    return { applyAuthoritativePayment: applyPayment, offers, createOrder, getOrder: privateOrder, myOrders, staffOrders, myCaravans, cancelItem, transferItem, acceptTransfer, webhook, reconcileOrder, reconcileOrganization };
 }
 export const eventCommerce = createEventCommerceService();
 /** Compatibility bridge for authenticated clients with the previous single free-ticket contract. */

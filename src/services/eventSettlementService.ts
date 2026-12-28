@@ -44,6 +44,11 @@ export async function confirmEventSettlement(connection: any, org: string, order
 export async function holdEventSettlement(connection: any, org: string, order: string) {
   await connection.query("UPDATE event_order_settlements SET status='HELD_FOR_REVIEW' WHERE organization_id = ? AND order_id = ? AND status IN ('PAID','PENDING','PARTIALLY_REFUNDED')",[org,order]);
 }
+/** An unpaid, authoritatively closed charge creates no receivable. Never cancels a paid ledger. */
+export async function cancelEventSettlement(connection: any, org: string, order: string) {
+  await connection.query("UPDATE event_order_settlements SET status='CANCELLED' WHERE organization_id = ? AND order_id = ? AND status='PENDING'", [org, order]);
+  await connection.query("UPDATE event_item_settlements SET status='CANCELLED' WHERE organization_id = ? AND order_id = ? AND status='PENDING'", [org, order]);
+}
 /** Reverse the original item allocation only after a verified monetary refund. */
 export async function refundEventSettlementItem(connection: any, org: string, order: string, itemId: string) {
   await connection.query("UPDATE event_item_settlements SET status='REFUNDED' WHERE organization_id = ? AND order_id = ? AND item_id = ? AND status IN ('PAID','PENDING')",[org,order,itemId]);

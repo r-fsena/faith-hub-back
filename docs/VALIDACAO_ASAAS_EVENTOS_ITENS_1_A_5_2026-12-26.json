@@ -1,0 +1,165 @@
+{
+  "date": "2026-12-26",
+  "timezone": "America/Sao_Paulo",
+  "status": "LOCAL_WORKING_TREE_UNPUBLISHED",
+  "branch": "feat/event-split-core-20261226",
+  "scope": "Itens 1–5: novos recebedores, vínculos, cobrança Pix com split, reservas e conciliação assíncrona",
+  "production_changes_performed": false,
+  "database_migrations_applied": false,
+  "real_gateway_calls_performed": false,
+  "real_accounts_or_payments_created": false,
+  "external_payouts_implemented": false,
+  "split_refund_execution_implemented": false,
+  "validation": {
+    "backend_types": {
+      "command": "npx tsc --noEmit",
+      "exit_code": 0
+    },
+    "backend_suite": {
+      "command": "npm test",
+      "tests": 544,
+      "passed": 544,
+      "failed": 0,
+      "exit_code": 0
+    },
+    "studio_build": {
+      "command": "npm run build",
+      "exit_code": 0
+    },
+    "studio_units": {
+      "tests": 16,
+      "passed": 16,
+      "failed": 0
+    },
+    "studio_browser": {
+      "scenario_groups": 11,
+      "external_requests": 0,
+      "gateway_calls": 0,
+      "passed": true
+    },
+    "pwa_build": {
+      "command": "npm run build",
+      "tests": 56,
+      "passed": 56,
+      "failed": 0,
+      "exit_code": 0
+    },
+    "site_build": {
+      "command": "npm run typecheck && npm run build",
+      "exit_code": 0
+    },
+    "buyer_cpf_units": {
+      "pwa_passed": 3,
+      "site_passed": 3
+    },
+    "buyer_cpf_browser": {
+      "repositories": [
+        "faith-hub-pwa",
+        "faith-hub-site"
+      ],
+      "passed": true,
+      "external_requests": 0
+    },
+    "diff_check": {
+      "repositories": [
+        "faith-hub-backend",
+        "faith-hub-web",
+        "faith-hub-pwa",
+        "faith-hub-site"
+      ],
+      "passed": true
+    },
+    "scope_limit": "Testes locais com dublês em memória e browser loopback; sem MySQL ou Asaas reais."
+  },
+  "migration": {
+    "id": "20261226_002_event_split_core",
+    "prerequisite": "20261226_001_event_receiver_registry",
+    "checksum": "16f5c80341162fd161b4f5c872451f7dd0f2a1e70ed7f4e73390445dcfee78b7",
+    "mode": "PLAN_ONLY",
+    "new_tables": 6,
+    "new_columns": [
+      {
+        "table": "event_orders",
+        "name": "payment_flow",
+        "definition": "VARCHAR(24) NOT NULL DEFAULT 'STATIC_PIX'"
+      }
+    ],
+    "flags_default": [
+      {
+        "feature_key": "events.recipient_onboarding",
+        "is_enabled": false
+      },
+      {
+        "feature_key": "events.financial_bindings",
+        "is_enabled": false
+      },
+      {
+        "feature_key": "events.split_payments",
+        "is_enabled": false
+      },
+      {
+        "feature_key": "events.payment_inbox",
+        "is_enabled": false
+      }
+    ],
+    "schedules_enabled_default": false
+  },
+  "known_release_limits": [
+    "Homologação Asaas e infraestrutura/banco isolados pendentes",
+    "Cadastro bancário interno não configura conta de liquidação Asaas; bankAccountInfo APPROVED ainda necessário",
+    "Contas existentes, mutação pós-provisionamento e renovação anual fora deste caminho",
+    "Schedules são piloto por organização explícita; sem dispatcher global",
+    "Aprovação de estorno split bloqueada até item 7; retiradas pertencem ao item 6",
+    "Com todas as flags novas off, fluxo central legado preservado; events.paid_ticketing controla parada geral de novas vendas pagas"
+  ],
+  "build_warnings": [
+    "Chunks acima de 500 kB nos frontends",
+    "qrcode com import estático e dinâmico no Studio"
+  ],
+  "source_sha256": {
+    "faith-hub-backend/migrate_event_split_core.cjs": "91be57972bc8bb8111787f4a36d761ca96f37ede149150718ec138cab7a50d19",
+    "faith-hub-backend/serverless.yml": "d52e66c0d1f44ec1e7ea95cb2f56f7769faf9c1c4bc6e6acd28439c4d0bc11f9",
+    "faith-hub-backend/infrastructure/serverless-domain-consolidation.cjs": "ef1c96261155bdd87adc0a2ecffbaa87ad40af3da18ba328b091de0a6666828f",
+    "faith-hub-backend/src/functions/communityApi.ts": "601ad81635f100584572c7f6effbd442b48a89b61ce539d2d62009498aefb29d",
+    "faith-hub-backend/src/functions/eventCommerce.ts": "e6de75f8a907499e522221b929b795a630f62b54d25ce95229369d0841491b87",
+    "faith-hub-backend/src/functions/eventFinance.ts": "c1ee643cc5cd73917d9ede8374cb1089580578dd21e5a6d3b4aea0836dbae457",
+    "faith-hub-backend/src/functions/eventFinancialWorker.ts": "6da41a9261986d8c2c195a4491bb04f0f5e13d6ecd756cb0215209ac08331e4f",
+    "faith-hub-backend/src/functions/eventReceivers.ts": "9476dff07aecd33e0bf251d6f7c25a65395e9c101ebdbb3013fd5deb800126b2",
+    "faith-hub-backend/src/config/eventRecipientOnboarding.ts": "74a2e5622cf6a787f8de49b18e3e1d8bd1b222a149ac93a2a302e9fb37e677cc",
+    "faith-hub-backend/src/config/eventPaymentInbox.ts": "92598623bb94ed259ee5088d93c8b8ea653e62b1adaf0bdecf36cfbdf88c0d56",
+    "faith-hub-backend/src/config/eventSplitFeatures.ts": "bbb03569277aff33ed57b9d2d0596b0dcd406456f7dc50554d005382fccbf050",
+    "faith-hub-backend/src/config/eventSplitSchema.ts": "d7ff8e017d47c374cd9dffbadb4cd6e7447f9fc0a5359168932c21643cccb925",
+    "faith-hub-backend/src/services/eventAsaasClient.ts": "c68d90ff08897a4575e95b38b279685e56bff29a54d816aa4ac4b4572e4a495c",
+    "faith-hub-backend/src/services/eventGatewayPrivateCodec.ts": "7855a7219ad242f03c210ffd13f3305073b209517535cb0aa0df1105f5d3e28f",
+    "faith-hub-backend/src/services/eventRecipientOnboardingRepository.ts": "aa65aa8e0538740269b10f46857eea9569935cc0dea65fc28cff035e104ab134",
+    "faith-hub-backend/src/services/eventRecipientOnboardingService.ts": "18607bab3b42d96c3fc22c11e1d564abaed1f36594429ffae0652c63ff209bd9",
+    "faith-hub-backend/src/services/eventRecipientRefreshService.ts": "1cae9a7561c882a509f39daae05250da2f6dfc3de3b7e077dcc0662bda123682",
+    "faith-hub-backend/src/services/eventFinancialBindingService.ts": "0a1eb05c832f702b39d4c8a76c0d9997197e73ca93b258213f2b70be56d44187",
+    "faith-hub-backend/src/services/eventFinancialReconciliation.ts": "0d26658d96e27d083dd3ad0ff651a8fd9de119f828abd3b87c6b1f672bd777a9",
+    "faith-hub-backend/src/services/eventSplitCommerceService.ts": "ab8083a15aaae7145fd9c8d405717cb00c4c9cdc155889891e4c769e715b4380",
+    "faith-hub-backend/src/services/eventSplitPayments.ts": "a144a9503611db84538d3b811df5238290aa305e23c97d1adfe3883e8ee8956a",
+    "faith-hub-backend/src/services/eventPaymentInboxService.ts": "1174eecbb15900d30100076fccad46e7681d80266ba11f9b900def7e7c282320",
+    "faith-hub-backend/src/services/eventCommerceService.ts": "c0fff8170fa58fa230c8c276f6770ca1d914957b7432c9898a306c23f36a12a1",
+    "faith-hub-backend/src/services/eventCommercePayments.ts": "1541d62cf3066d906503336117c8ddb8df0039c01360b73bd1065830971c5148",
+    "faith-hub-backend/src/services/eventSettlementService.ts": "c29c5edda0a33aea2885740742c7fae2abedc567010fbd1213671bdf7145b291",
+    "faith-hub-backend/src/services/eventReceiverRegistryService.ts": "5b7ec0730274cc0e14bc3fe328bb2d1a4c88e3f39f16ef9d181f52f23efbb9aa",
+    "faith-hub-backend/src/services/featureFlagService.ts": "5b7f4eb35d79fb5114c5a1c8c29fef57c3eb3d3589ebd1a9791b04121626229f",
+    "faith-hub-web/package.json": "74268b3929bc3fbe259504b26d19388f707f66b08d078be40627005259a937bc",
+    "faith-hub-web/.github/workflows/ci.yml": "138032b606afe896a5e247c28bb45f7bd996f04ffe6a42195a821c6cdc480430",
+    "faith-hub-web/src/modules/event-studio/EventReceiverSettings.tsx": "3ad84c3589c2223139adaded491b4cf6fe6e9bf56fdf3f6f1028c0104140b71f",
+    "faith-hub-web/src/modules/event-studio/EventRecipientOnboarding.tsx": "71cae103f39e37e32b40bc7f7b0f0b84e7a1bf54989ac73e452621f2e160cc9a",
+    "faith-hub-web/src/modules/event-studio/EventOnboardingProfileForm.tsx": "135a56e83d900e79b6c4fe419f0c1b7b2df95784c4c3440010a53b720b5c8316",
+    "faith-hub-web/src/modules/event-studio/EventFinancialBindingSettings.tsx": "ac8eb8aa37cb31e417db9da6f6126f8d46a65d18d17f131b3ab8c46b30d4c1c9",
+    "faith-hub-web/src/modules/event-studio/EventFinanceSettings.css": "4fd0528a4c31f281362e20087eba8f78e48fc0875813fbc0254475f40a2062ae",
+    "faith-hub-web/src/modules/event-studio/eventFinanceClient.ts": "b11795f1b185999aa77585d2fc2cfe7a566c9071dfb5edaab043662f5b4299b5",
+    "faith-hub-web/src/modules/event-studio/EventWorkspace.tsx": "d35eb10ec6a11f1e5e116b18daa1c1e0b59a288dbc4008ecc36d3d3ee1dfe864",
+    "faith-hub-pwa/src/event-commerce/EventCommerce.tsx": "78a00f97f9d94809dff6d3ebc04be30b6418d0d325b052e6a448d5432456a614",
+    "faith-hub-pwa/src/event-commerce/types.ts": "59d7e9a7bbbfd5285562920b305340b0547e7c8491aaa243bb7018b8dfafd421",
+    "faith-hub-pwa/src/event-commerce/buyerCpf.ts": "f9bfd09395e9b84c667908ea07c3c296aca79a79def39b006c37a47060a27bdb",
+    "faith-hub-site/src/event-commerce/EventCommerce.tsx": "78a00f97f9d94809dff6d3ebc04be30b6418d0d325b052e6a448d5432456a614",
+    "faith-hub-site/src/event-commerce/types.ts": "59d7e9a7bbbfd5285562920b305340b0547e7c8491aaa243bb7018b8dfafd421",
+    "faith-hub-site/src/event-commerce/buyerCpf.ts": "f9bfd09395e9b84c667908ea07c3c296aca79a79def39b006c37a47060a27bdb"
+  },
+  "release_manifest": null,
+  "note": "Hashes identificam arquivos locais não commitados; não são manifesto de release nem SHA de publicação."
+}

@@ -6,6 +6,7 @@ const {createEventCommerceService,selectEventOffers}=require('../src/services/ev
 const {createEventCaravanService}=require('../src/services/eventCaravanService.ts');
 const {allocateAmounts,lotInsideWindow,lotOfferVersion,eventCommerceSchemaStatements}=require('../src/config/eventCommerce.ts');
 const {eventPaymentReference}=require('../src/services/eventCommercePayments.ts');
+const {eventEnvironment}=require('../src/services/eventFeatureService.ts');
 const now=Date.parse('2026-12-15T15:00:00Z');
 const member={userId:'member-a',email:'buyer@example.test',name:'Comprador',role:'MEMBER',organizationId:'org-a',campusIds:['campus-a'],operationalPermissions:[],isSuperAdmin:false};
 const access={buyer:{subject:'subject-a',legacyUserId:'member-a',email:'buyer@example.test',name:'Comprador'},member};
@@ -18,12 +19,12 @@ function fixture(options={}){
  const scoped=api=>Object.fromEntries(Object.entries(api).map(([name,method])=>[name,(...args)=>requests.run({id:++requestSequence,connection:null},()=>method(...args))]));
  const e={id:'event-a',organization_id:'org-a',campus_id:'campus-a',status:'PUBLISHED',event_start:'2026-12-30 10:00:00',capacity:5,caravan_enabled:1,caravan_min_size:2,caravan_max_size:50,caravan_discount_bps:1000,caravan_max_per_buyer:100,...options.event};
  const l={id:'lot-a',organization_id:'org-a',event_id:e.id,name:'Geral',price:0,total_capacity:5,available_capacity:5,sort_order:0,status:'ACTIVE',sales_window_version:2,sales_start_date:null,sales_end_date:null,confirmed_count:0,...options.lot};
- let tables={event_orders:[],event_order_items:[],event_tickets:[],event_buyers:[],event_caravans:[],event_caravan_invitations:[],event_payment_events:[]},active=false,serial=Promise.resolve(),time=now;
- const flags={'events.module_enabled':true,'events.commerce_v2':true,'events.caravan_sales':true,'events.caravan_individual_signup':true,'events.paid_ticketing':true,'events.public_pages':true,'events.public_checkout':true,'events.lot_auto_transition':true};
- const receiver={id:'receiver-a',organization_id:'global',provider:'ASAAS',ownership_type:'PLATFORM_CENTRAL',enabled:1,account_id:'account-a',reservation_minutes:15};
+ let tables={event_orders:[],event_order_items:[],event_tickets:[],event_buyers:[],event_caravans:[],event_caravan_invitations:[],event_payment_events:[],event_order_financials:[],event_payment_split_states:[]},active=false,serial=Promise.resolve(),time=now;
+ const flags={'events.module_enabled':true,'events.commerce_v2':true,'events.caravan_sales':true,'events.caravan_individual_signup':true,'events.paid_ticketing':true,'events.public_pages':true,'events.public_checkout':true,'events.lot_auto_transition':true,...(options.splitMode?{'events.split_payments':true,'events.financial_bindings':true,'events.payment_inbox':true}:{})};
+ const receiver={id:'receiver-a',organization_id:options.splitMode?'org-a':'global',provider:'ASAAS',ownership_type:options.splitMode?'TENANT_SPLIT':'PLATFORM_CENTRAL',enabled:1,account_id:'account-a',reservation_minutes:15};
  const calls=[],audits=[];
  let payment=null,creates=0,cancels=0,refunds=0,failAudit=false;
- const adapter={verifyWebhook:t=>t==='secret',createPix:async o=>{outside();creates++;if(options.uncertainCreate)throw Error('network');return{id:'',gateway_qr_id:'qr-a',status:'AWAITING_PAYMENT',amount_cents:o.total_cents,external_reference:eventPaymentReference('org-a',o.id),paid_at:null,pix_copy_paste:'PIX'};},inspect:async()=>payment,findOrder:async()=>payment,cancel:async()=>{cancels++;},refund:async()=>{refunds++;}};
+ const adapter={verifyWebhook:t=>t==='secret',createPix:async o=>{outside();creates++;if(options.uncertainCreate)throw Error('network');const result={id:options.splitMode?'pay-'+o.id:'',gateway_qr_id:options.splitMode?'pay-'+o.id:'qr-a',status:options.splitMode?'PENDING':'AWAITING_PAYMENT',amount_cents:o.total_cents,external_reference:eventPaymentReference('org-a',o.id),paid_at:null,pix_copy_paste:'PIX',...(options.splitMode?{kind:'CHARGE_PIX',gateway_cost_cents:40,net_value_cents:o.total_cents-40}: {})};if(options.splitMode)payment=result;return result;},inspect:async()=>{outside();return payment;},findOrder:async()=>{outside();return payment;},cancel:async()=>{outside();cancels++;if(options.cancelFails)throw Error('CANCEL_UNCERTAIN');if(options.splitMode&&payment){if(options.settleOnCancel)payment={...payment,status:'RECEIVED',paid_at:'2026-12-15',deleted:false};else if(!options.cancelLeavesPending)payment={...payment,deleted:true,status:'DELETED'};}},refund:async()=>{outside();refunds++;}};
  const execute=async(sql,p=[])=>{
   assert.equal((sql.match(/\?/g)||[]).length,p.length,sql);calls.push({sql,p:[...p],active,request:requests.getStore()?.id,connection:requests.getStore()?.connection});
   if(!sql.startsWith('SELECT DATE_FORMAT(NOW()')){assert.match(sql,/organization_id/,sql);assert.ok(p.some(v=>v==='org-a'||v==='org-b'||v==='global')||sql.includes('organization_id = c.organization_id'),sql);}
@@ -36,6 +37,10 @@ function fixture(options={}){
   if(sql.includes(' AS occupied'))return[{occupied:tables.event_tickets.filter(t=>['PAID','USED','PENDING'].includes(t.status)).length+tables.event_order_items.filter(i=>!i.ticket_id&&!i.capacity_released&&i.status==='RESERVED').length}];
   if(sql.includes('SUM(o.quantity)'))return[{count:tables.event_orders.filter(o=>o.buyer_subject===p[2]&&!['EXPIRED','CANCELLED','REFUNDED'].includes(o.status)).reduce((n,o)=>n+o.quantity,0),pending_orders:tables.event_orders.filter(o=>['PAYMENT_SETUP','PAYMENT_RECONCILING','AWAITING_PAYMENT'].includes(o.status)).length}];
   if(sql.includes('FROM event_order_settlements'))return[];
+  if(sql.startsWith('SELECT')&&sql.includes('FROM event_order_financials'))return tables.event_order_financials.filter(row=>row.organization_id===p[0]&&row.environment===p[1]&&row.order_id===p[2]).map(row=>({...row}));
+  if(sql.startsWith('SELECT')&&sql.includes('FROM event_payment_split_states'))return tables.event_payment_split_states.filter(row=>row.organization_id===p[0]&&row.environment===p[1]&&row.issuer_account_id===p[2]&&row.payment_id===p[3]&&row.split_id===p[4]).map(row=>({...row}));
+  if(sql.startsWith('UPDATE event_order_financials SET payment_id=')){const [payment_id,gateway_cost_cents,financial_status,org,environment,order]=p;const rows=tables.event_order_financials.filter(row=>row.organization_id===org&&row.environment===environment&&row.order_id===order);rows.forEach(row=>Object.assign(row,{payment_id,gateway_cost_cents:gateway_cost_cents??row.gateway_cost_cents??null,financial_status}));return{affectedRows:rows.length};}
+  if(sql.startsWith('INSERT INTO event_payment_split_states')){const [organization_id,environment,issuer_account_id,payment_id,split_id,order_id,campus_id,wallet_id,provider_status,status,amount_cents,availability,reason_code,observed_at]=p;const value={organization_id,environment,issuer_account_id,payment_id,split_id,order_id,campus_id,wallet_id,provider_status,status,amount_cents,availability,reason_code,observed_at};const row=tables.event_payment_split_states.find(row=>row.organization_id===organization_id&&row.environment===environment&&row.issuer_account_id===issuer_account_id&&row.payment_id===payment_id&&row.split_id===split_id);if(row)Object.assign(row,value);else tables.event_payment_split_states.push(value);return{affectedRows:1};}
   if(sql.includes('FROM event_payment_events'))return tables.event_payment_events.filter(v=>v.provider_event_id===p[2]);
   if(sql.includes('FROM event_caravan_invitations v INNER JOIN'))return tables.event_caravan_invitations.filter(v=>v.organization_id===p[0]&&v.event_id===p[2]&&v.token_hash===p[3]).flatMap(v=>{const c=tables.event_caravans.find(c=>c.id===v.caravan_id&&c.organization_id===p[1]);return c?[{...c,invitation_id:v.id,caravan_id:c.id,invitation_expires_at:v.expires_at,revoked_at:v.revoked_at,caravan_status:c.status}]:[];});
   if(sql.startsWith('SELECT')&&sql.includes('FROM event_caravan_invitations')){
@@ -96,15 +101,146 @@ function fixture(options={}){
   };
  };
  const settlementCalls=[];
- const dependencies={settlement:{load:async()=>{outside();return{};},build:(_policy,amounts)=>({amounts}),persist:async(...args)=>{inside();settlementCalls.push(['persist',...args.slice(1)]);},confirm:async(...args)=>{inside();settlementCalls.push(['confirm',...args.slice(1)]);},refund:async(...args)=>{inside();settlementCalls.push(['refund',...args.slice(1)]);},hold:async(...args)=>{inside();settlementCalls.push(['hold',...args.slice(1)]);}},connection,read:async(s,p)=>{outside();return{rows:await execute(s,p)};},features:async()=>{outside();return{flags,configs:{}};},adapter:async()=>{outside();return adapter;},now:()=>time,audit:async entry=>{inside();assert.equal(entry.strict,true);assert.equal(typeof entry.executor,'function');if(failAudit)throw Error('AUDIT_UNAVAILABLE');audits.push(entry);}};
+ const splitCalls=[];
+ const split={prepareReceiver:async()=>{outside();splitCalls.push('prepareReceiver');if(options.noReceiver)throw Error('NO_APPROVED_RECIPIENT');return receiver;},persistOrder:async(c,rec,order,snapshot)=>{inside();splitCalls.push('persistOrder');if(options.financialChanged)throw Error('EVENT_FINANCE_CHANGED');tables.event_order_financials.push({organization_id:'org-a',environment:eventEnvironment(),order_id:order.id,campus_id:order.campus_id,event_id:order.event_id,recipient_id:rec.id,issuer_account_id:rec.account_id,gross_cents:snapshot.gross_cents,platform_fee_cents:snapshot.platform_fee_cents,organizer_due_cents:snapshot.church_net_cents,financial_status:'PENDING',snapshot_json:JSON.stringify({issuer_account_id:rec.account_id,recipient_id:rec.id,registry_revision:3,policy_revision:2})});},receiverForOrder:async(org,order)=>{outside();splitCalls.push('receiverForOrder');const row=tables.event_order_financials.find(row=>row.organization_id===org&&row.order_id===order.id);return row?receiver:null;}};
+ const dependencies={settlement:{load:async()=>{outside();return{};},build:(_policy,amounts)=>{const gross=amounts.reduce((a,b)=>a+b,0),fee=Math.round(gross*.05);return{amounts,gross_cents:gross,platform_fee_bps:500,policy_revision:2,platform_fee_cents:fee,church_net_cents:gross-fee};},persist:async(...args)=>{inside();settlementCalls.push(['persist',...args.slice(1)]);},confirm:async(...args)=>{inside();settlementCalls.push(['confirm',...args.slice(1)]);},refund:async(...args)=>{inside();settlementCalls.push(['refund',...args.slice(1)]);},hold:async(...args)=>{inside();settlementCalls.push(['hold',...args.slice(1)]);}},split,connection,read:async(s,p)=>{outside();return{rows:await execute(s,p)};},features:async()=>{outside();return{flags,configs:{}};},adapter:async()=>{outside();return adapter;},now:()=>time,audit:async entry=>{inside();assert.equal(entry.strict,true);assert.equal(typeof entry.executor,'function');if(failAudit)throw Error('AUDIT_UNAVAILABLE');audits.push(entry);options.onAudit?.(entry);}};
  const service=scoped(createEventCommerceService(dependencies)),caravans=scoped(createEventCaravanService(dependencies));
- return{service,caravans,e,l,flags,access,calls,audits,adapter,settlementCalls,get tables(){return tables;},setPayment(p){payment=p;},setTime(n){time=n;},setAuditFailure(){failAudit=true;},get creates(){return creates;},get cancels(){return cancels;},get refunds(){return refunds;}};
+ return{service,caravans,e,l,flags,access,calls,audits,adapter,settlementCalls,splitCalls,splitMode:!!options.splitMode,get tables(){return tables;},setPayment(p){payment=p;},setTime(n){time=n;},setAuditFailure(){failAudit=true;},get creates(){return creates;},get cancels(){return cancels;},get refunds(){return refunds;}};
 }
-const intent=(f,key='intent-12345',quantity=2)=>({organization_id:'org-a',event_id:'event-a',lot_id:'lot-a',offer_version:lotOfferVersion(f.e,f.l),idempotency_key:key,participants:Array.from({length:quantity},(_,i)=>({name:'Pessoa '+i})),caravan:quantity>1?{name:'Caravana sintética'}:undefined});
-const paid=(f,o,overrides={})=>({id:'pay-a',gateway_qr_id:'qr-a',status:'RECEIVED',amount_cents:o.total_cents,external_reference:eventPaymentReference('org-a',o.id),paid_at:'2026-12-15',...overrides});
+const intent=(f,key='intent-12345',quantity=2)=>({organization_id:'org-a',event_id:'event-a',lot_id:'lot-a',offer_version:lotOfferVersion(f.e,f.l),idempotency_key:key,participants:Array.from({length:quantity},(_,i)=>({name:'Pessoa '+i})),caravan:quantity>1?{name:'Caravana sintética'}:undefined,...(f.splitMode?{buyer:{cpf:'52998224725'}}:{})});
+const paid=(f,o,overrides={})=>({id:f.splitMode?'pay-'+o.id:'pay-a',gateway_qr_id:f.splitMode?'pay-'+o.id:'qr-a',status:'RECEIVED',amount_cents:o.total_cents,external_reference:eventPaymentReference('org-a',o.id),paid_at:'2026-12-15',...(f.splitMode?{kind:'CHARGE_PIX',gateway_cost_cents:40,net_value_cents:o.total_cents-40,splits:[{id:'split-'+o.id,wallet_id:'wallet-platform',status:'DONE',amount_cents:Math.round(o.total_cents*.05)-40}]}:{}),...overrides});
 
 test('money is integral and caravan cent allocation conserves exact total',()=>{
  assert.deepEqual(allocateAmounts(101,3,3333),[68,67,67]);assert.equal(allocateAmounts(9999,50,1250).reduce((a,b)=>a+b),437456);assert.throws(()=>allocateAmounts(100,0));assert.throws(()=>allocateAmounts(-1,2));
+});
+
+test('split checkout requires its rollout gates and buyer CPF before touching capacity or gateway',async()=>{
+ const f=fixture({splitMode:true,lot:{price:10}});f.flags['events.payment_inbox']=false;
+ await assert.rejects(f.service.createOrder(intent(f),access),error=>error.code==='EVENT_SPLIT_DISABLED');
+ assert.equal(f.l.available_capacity,5);assert.equal(f.creates,0);assert.equal(f.tables.event_orders.length,0);
+ const g=fixture({splitMode:true,lot:{price:10}});
+ await assert.rejects(g.service.createOrder({...intent(g),buyer:{}},access),error=>error.code==='BUYER_CPF_REQUIRED');
+ assert.equal(g.l.available_capacity,5);assert.equal(g.creates,0);assert.equal(g.splitCalls.length,0);
+});
+
+test('offers request buyer document only for an available split payment flow',async()=>{
+ const split=fixture({splitMode:true,lot:{price:10}}),legacy=fixture({lot:{price:10}});
+ assert.equal((await split.service.offers('org-a','event-a',access)).buyer_document_required,true);
+ assert.equal((await legacy.service.offers('org-a','event-a',access)).buyer_document_required,false);
+ split.flags['events.payment_inbox']=false;const unavailable=await split.service.offers('org-a','event-a',access);
+ assert.equal(unavailable.buyer_document_required,false);assert.deepEqual(unavailable.payment_methods,['FREE']);
+});
+
+test('worker deadline rollback prevents partially applied payment and ticket issuance',async()=>{
+ const controller=new AbortController(),f=fixture({splitMode:true,lot:{price:10},onAudit:entry=>{if(entry.action==='EVENT_ORDER_PAID')controller.abort();}});
+ const order=await f.service.createOrder(intent(f),access),before=structuredClone(f.tables);
+ await assert.rejects(f.service.applyAuthoritativePayment('org-a',order.id,paid(f,order),undefined,controller.signal),error=>error.name==='AbortError');
+ assert.deepEqual(f.tables,before);assert.equal(f.tables.event_tickets.length,0);assert.equal(f.l.available_capacity,3);
+});
+
+test('split pending charge freezes its financial snapshot and known payment ID without emitting tickets',async()=>{
+ const f=fixture({splitMode:true,lot:{price:10}}),request=intent(f),order=await f.service.createOrder(request,access);
+ assert.equal(order.status,'AWAITING_PAYMENT');assert.equal(order.payment.pix_copy_paste,'PIX');
+ assert.equal(f.tables.event_orders[0].payment_flow,'CHARGE_PIX');
+ assert.equal(f.tables.event_orders[0].payment_id,'pay-'+order.id);assert.equal(f.tables.event_orders[0].gateway_qr_id,'pay-'+order.id);
+ assert.equal(f.tables.event_order_financials.length,1);assert.equal(f.tables.event_order_financials[0].organizer_due_cents,1710);
+ assert.equal(f.tables.event_order_financials[0].issuer_account_id,'account-a');
+ assert.equal(f.tables.event_tickets.length,0);assert.equal(f.l.available_capacity,3);
+ assert.equal((await f.service.reconcileOrder('org-a',order.id)).status,'PENDING');
+ assert.equal(f.tables.event_tickets.length,0);assert.equal(f.l.available_capacity,3);assert.equal(f.cancels,0);
+ const replay=await f.service.createOrder(request,access);assert.equal(replay.id,order.id);assert.equal(f.creates,1);assert.equal(f.tables.event_order_financials.length,1);
+});
+
+test('a changed financial snapshot aborts the entire new reservation before gateway creation',async()=>{
+ const f=fixture({splitMode:true,lot:{price:10},financialChanged:true});
+ await assert.rejects(f.service.createOrder(intent(f),access),/EVENT_FINANCE_CHANGED/);
+ assert.equal(f.l.available_capacity,5);assert.equal(f.tables.event_orders.length,0);assert.equal(f.tables.event_order_items.length,0);assert.equal(f.tables.event_order_financials.length,0);assert.equal(f.creates,0);
+});
+
+test('expired split charge is deleted and confirmed before releasing all caravan seats once',async()=>{
+ const f=fixture({splitMode:true,lot:{price:10}}),order=await f.service.createOrder(intent(f),access);
+ f.setTime(now+3600000);
+ assert.equal((await f.service.reconcileOrder('org-a',order.id)).status,'EXPIRED');
+ assert.equal(f.cancels,1);assert.equal(f.l.available_capacity,5);assert.ok(f.tables.event_order_items.every(item=>Number(item.capacity_released)===1&&item.status==='EXPIRED'));
+ await f.service.reconcileOrder('org-a',order.id);assert.equal(f.cancels,1);assert.equal(f.l.available_capacity,5);
+ assert.equal(f.tables.event_tickets.length,0);
+});
+
+test('uncertain deletion or a charge still payable retains the reservation',async()=>{
+ for(const options of [{cancelFails:true},{cancelLeavesPending:true}]){
+  const f=fixture({splitMode:true,lot:{price:10},...options}),order=await f.service.createOrder(intent(f),access);f.setTime(now+3600000);
+  const result=await f.service.reconcileOrder('org-a',order.id);
+  assert.ok(['RECONCILIATION_REQUIRED','PENDING'].includes(result.status));assert.equal(f.l.available_capacity,3);
+  assert.ok(f.tables.event_order_items.every(item=>!item.capacity_released&&item.status==='RESERVED'));assert.equal(f.tables.event_tickets.length,0);
+ }
+});
+
+test('payment received during charge cancellation uses its existing reservation instead of expiring it',async()=>{
+ const f=fixture({splitMode:true,lot:{price:10},settleOnCancel:true}),order=await f.service.createOrder(intent(f),access);f.setTime(now+3600000);
+ assert.equal((await f.service.reconcileOrder('org-a',order.id)).status,'RECEIVED');
+ assert.equal((await f.service.getOrder('org-a',order.id,access)).status,'PAID');assert.equal(f.tables.event_tickets.length,2);assert.equal(f.l.available_capacity,3);
+});
+
+test('a recovered split charge attaches once after create timeout and existing obligations ignore new-sale flag shutdown',async()=>{
+ const f=fixture({splitMode:true,lot:{price:10},uncertainCreate:true}),request=intent(f),order=await f.service.createOrder(request,access);
+ assert.equal(order.status,'PAYMENT_RECONCILING');assert.equal(order.payment,null);assert.equal(f.creates,1);
+ f.flags['events.split_payments']=false;f.flags['events.financial_bindings']=false;f.flags['events.payment_inbox']=false;
+ f.setPayment(paid(f,order,{status:'PENDING',pix_copy_paste:'PIX-RECOVERED',splits:[]}));
+ assert.equal((await f.service.reconcileOrder('org-a',order.id)).status,'PENDING');
+ const recovered=await f.service.getOrder('org-a',order.id,access);assert.equal(recovered.status,'AWAITING_PAYMENT');assert.equal(recovered.payment.pix_copy_paste,'PIX-RECOVERED');assert.equal(f.creates,1);
+ f.setPayment(paid(f,order));await f.service.reconcileOrder('org-a',order.id);
+ assert.equal((await f.service.getOrder('org-a',order.id,access)).status,'PAID');assert.equal(f.tables.event_tickets.length,2);assert.equal(f.creates,1);assert.ok(f.splitCalls.includes('receiverForOrder'));
+});
+
+test('split payment arriving after released expiry never takes capacity from another buyer',async()=>{
+ const f=fixture({splitMode:true,lot:{price:10}}),expired=await f.service.createOrder(intent(f,'split-expired-1'),access);f.setTime(now+3600000);
+ await f.service.reconcileOrder('org-a',expired.id);assert.equal(f.l.available_capacity,5);
+ const later=await f.service.createOrder(intent(f,'split-later-buyer',3),access);assert.equal(later.status,'AWAITING_PAYMENT');assert.equal(f.l.available_capacity,2);
+ await f.service.applyAuthoritativePayment('org-a',expired.id,paid(f,expired));
+ assert.equal((await f.service.getOrder('org-a',expired.id,access)).status,'PAID_NEEDS_REVIEW');assert.equal(f.l.available_capacity,2);assert.equal(f.tables.event_tickets.length,0);
+ assert.ok(f.settlementCalls.some(call=>call[0]==='hold'&&call[2]===expired.id));
+});
+
+test('valid paid split with a financial exception preserves ticket entitlement and holds settlement',async()=>{
+ const f=fixture({splitMode:true,lot:{price:10}}),order=await f.service.createOrder(intent(f),access);
+ await f.service.applyAuthoritativePayment('org-a',order.id,paid(f,order,{financial_review:true}));
+ const current=await f.service.getOrder('org-a',order.id,access);assert.equal(current.status,'PAID');assert.equal(f.tables.event_tickets.length,2);assert.equal(f.l.available_capacity,3);
+ assert.equal(f.tables.event_order_financials[0].financial_status,'REVIEW');assert.ok(f.settlementCalls.some(call=>call[0]==='hold'));
+ assert.equal(f.settlementCalls.find(call=>call[0]==='confirm').at(-1),40);
+ assert.equal(f.tables.event_payment_split_states[0].status,'DONE');assert.equal(f.tables.event_payment_split_states[0].availability,'UNKNOWN');
+});
+
+test('stale pending observations cannot regress received or refunded split payments, while a genuine refund remains applicable',async()=>{
+ const f=fixture({splitMode:true,lot:{price:10}}),order=await f.service.createOrder(intent(f),access),payment=paid(f,order);
+ await f.service.applyAuthoritativePayment('org-a',order.id,payment);
+ const settled={tickets:structuredClone(f.tables.event_tickets),financials:structuredClone(f.tables.event_order_financials),splits:structuredClone(f.tables.event_payment_split_states)};
+ const stale=await f.service.applyAuthoritativePayment('org-a',order.id,{...payment,status:'PENDING',splits:[{...payment.splits[0],status:'PENDING'}]});
+ assert.equal(stale.stale,true);assert.equal(f.tables.event_orders[0].payment_status,'RECEIVED');assert.equal((await f.service.getOrder('org-a',order.id,access)).status,'PAID');
+ assert.deepEqual(f.tables.event_tickets,settled.tickets);assert.deepEqual(f.tables.event_order_financials,settled.financials);assert.deepEqual(f.tables.event_payment_split_states,settled.splits);
+ await f.service.applyAuthoritativePayment('org-a',order.id,{...payment,status:'REFUNDED',refunded_cents:order.total_cents,splits:[{...payment.splits[0],status:'REFUNDED'}]});
+ assert.equal(f.tables.event_orders[0].payment_status,'REFUNDED');assert.equal(f.tables.event_orders[0].status,'REFUNDED');assert.equal(f.tables.event_order_financials[0].financial_status,'REFUNDED');assert.equal(f.l.available_capacity,5);assert.ok(f.tables.event_tickets.every(ticket=>ticket.status==='CANCELED'));
+ assert.equal((await f.service.applyAuthoritativePayment('org-a',order.id,payment)).stale,true);
+ assert.equal(f.tables.event_orders[0].status,'REFUNDED');assert.equal(f.l.available_capacity,5);assert.ok(f.tables.event_tickets.every(ticket=>ticket.status==='CANCELED'));
+});
+
+test('refund progress retains actual gateway cost and cannot regress on an older received observation',async()=>{
+ const f=fixture({splitMode:true,lot:{price:10}}),order=await f.service.createOrder(intent(f),access),payment=paid(f,order);
+ await f.service.applyAuthoritativePayment('org-a',order.id,payment);
+ const refund={...payment,status:'REFUND_IN_PROGRESS',gateway_cost_cents:undefined,splits:[{...payment.splits[0],status:'PROCESSING_REFUND'}]};
+ await f.service.applyAuthoritativePayment('org-a',order.id,refund);
+ assert.equal(f.tables.event_order_financials[0].financial_status,'REFUND_PENDING');assert.equal(f.tables.event_order_financials[0].gateway_cost_cents,40);
+ const before=structuredClone(f.tables);assert.equal((await f.service.applyAuthoritativePayment('org-a',order.id,payment)).stale,true);assert.deepEqual(f.tables,before);
+});
+
+test('split correlation mismatch cannot issue tickets or mutate financial snapshots',async()=>{
+ const f=fixture({splitMode:true,lot:{price:10}}),order=await f.service.createOrder(intent(f),access),before=structuredClone(f.tables.event_order_financials);
+ await assert.rejects(f.service.applyAuthoritativePayment('org-a',order.id,paid(f,order,{amount_cents:1})),error=>error.code==='PAYMENT_CORRELATION_FAILED');
+ assert.deepEqual(f.tables.event_order_financials,before);assert.equal(f.tables.event_tickets.length,0);assert.equal(f.l.available_capacity,3);
+});
+
+test('simultaneous split caravans cannot oversell capacity or persist a second financial intent',async()=>{
+ const f=fixture({splitMode:true,lot:{price:10}}),results=await Promise.allSettled([f.service.createOrder(intent(f,'split-concurrent-A',3),access),f.service.createOrder(intent(f,'split-concurrent-B',3),access)]);
+ assert.equal(results.filter(result=>result.status==='fulfilled').length,1);assert.equal(results.find(result=>result.status==='rejected').reason.code,'INSUFFICIENT_CAPACITY');assert.equal(f.tables.event_order_financials.length,1);assert.equal(f.tables.event_orders.length,1);assert.equal(f.l.available_capacity,2);assert.equal(f.creates,1);
 });
 test('legacy end inclusive, v2 UTC end exclusive, paused/closed lots never reopen after refund',()=>{
  const base={status:'ACTIVE',sales_end_date:'2026-12-15 15:00:00'};assert.equal(lotInsideWindow({...base,sales_window_version:1},now,'2026-12-15 15:00:00'),true);assert.equal(lotInsideWindow({...base,sales_window_version:2},now,''),false);
