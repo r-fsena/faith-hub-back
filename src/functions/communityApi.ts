@@ -4,9 +4,15 @@ import * as tickets from './tickets';
 import { eventPagesHandler } from './eventPages';
 import { eventCommerceHandler } from './eventCommerce';
 import { eventPlatformHandler } from './eventPlatform';
+import { eventReceiversHandler } from './eventReceivers';
+import { eventFinanceHandler } from './eventFinance';
 import { createDomainApiHandler, DomainRouteMap } from './domainApiRouter';
 
 export const communityApiRoutes: DomainRouteMap = {
+  'ANY /EVENT-FINANCE/{PROXY+}': eventFinanceHandler,
+  'POST /EVENT-PAYMENTS/RECIPIENTS/{ORGANIZATIONID}/{RECIPIENTID}/WEBHOOK': eventCommerceHandler,
+  'ANY /EVENT-RECIPIENTS': eventReceiversHandler,
+  'ANY /EVENT-RECIPIENTS/{PROXY+}': eventReceiversHandler,
   'ANY /EVENT-PLATFORM/SETTINGS': eventPlatformHandler,
   'ANY /PUBLIC/EVENTS/{PROXY+}': eventPagesHandler,
   'ANY /EVENTS/{ID}/PAGE': eventPagesHandler,

@@ -6,6 +6,8 @@ params:
   default:
     eventCommerceReconciliationEnabled: false
     eventCommerceReconciliationOrganizationId: ''
+    eventFinancialReconciliationEnabled: false
+    eventFinancialReconciliationOrganizationId: ''
     intelligenceMaintenanceEnabled: false
     splitStacksPerType: true
     splitStacksPerGroupFunction: false
@@ -82,6 +84,8 @@ provider:
     S3_MEDIA_BUCKET: ${env:S3_MEDIA_BUCKET, 'faith-hub-media-bucket-rafaelsena'}
     ASAAS_SECRET_ARN: ${env:ASAAS_SECRET_ARN, ''}
     EVENT_COMMERCE_ENVIRONMENT: ${env:EVENT_COMMERCE_ENVIRONMENT, 'production'}
+    EVENT_RECEIVER_DATA_SECRET_ARN: ${env:EVENT_RECEIVER_DATA_SECRET_ARN, ''}
+    EVENT_COMMERCE_GATEWAY_SECRET_ARN: ${env:EVENT_COMMERCE_GATEWAY_SECRET_ARN, ''}
     EVENT_PUBLIC_ORIGIN: ${env:EVENT_PUBLIC_ORIGIN, 'https://faithhubs.com'}
   iam:
     role:
@@ -104,6 +108,8 @@ provider:
             - ${env:DB_SECRET_ARN, 'arn:aws:secretsmanager:us-east-2:*:secret:faith-hub/database/runtime-*'}
             - ${env:ASAAS_SECRET_ARN, 'arn:aws:secretsmanager:us-east-2:*:secret:faith-hub/asaas/platform-*'}
             - 'arn:aws:secretsmanager:us-east-2:*:secret:faith-hub/events/receivers-*'
+            - ${env:EVENT_RECEIVER_DATA_SECRET_ARN, 'arn:aws:secretsmanager:us-east-2:*:secret:faith-hub/events/receiver-data-*'}
+            - ${env:EVENT_COMMERCE_GATEWAY_SECRET_ARN, 'arn:aws:secretsmanager:us-east-2:*:secret:faith-hub/events/gateway-*'}
         - Effect: Allow
           Action:
             - dynamodb:UpdateItem
@@ -232,6 +238,45 @@ resources:
           maxReceiveCount: 5
 
 functions:
+  eventFinance:
+    handler: src/functions/eventFinance.eventFinanceHandler
+    timeout: 28
+    events:
+      - httpApi:
+          method: ANY
+          path: /event-finance/{proxy+}
+  eventFinancialWorker:
+    handler: src/functions/eventFinancialWorker.eventFinancialWorker
+    timeout: 180
+    events:
+      - schedule:
+          rate: rate(1 minute)
+          enabled: ${param:eventFinancialReconciliationEnabled}
+          input:
+            organization_id: ${param:eventFinancialReconciliationOrganizationId}
+            kind: ACCOUNTS
+      - schedule:
+          rate: rate(1 minute)
+          enabled: ${param:eventFinancialReconciliationEnabled}
+          input:
+            organization_id: ${param:eventFinancialReconciliationOrganizationId}
+            kind: PAYMENTS
+      - schedule:
+          rate: rate(1 minute)
+          enabled: ${param:eventFinancialReconciliationEnabled}
+          input:
+            organization_id: ${param:eventFinancialReconciliationOrganizationId}
+            kind: ORDERS
+  eventReceivers:
+    handler: src/functions/eventReceivers.eventReceiversHandler
+    timeout: 28
+    events:
+      - httpApi:
+          method: ANY
+          path: /event-recipients
+      - httpApi:
+          method: ANY
+          path: /event-recipients/{proxy+}
   eventCommerceReconciliation:
     handler: src/functions/eventCommerce.scheduledEventCommerceReconciliation
     timeout: 120
@@ -265,6 +310,9 @@ functions:
     handler: src/functions/eventCommerce.eventCommerceHandler
     timeout: 28
     events:
+      - httpApi:
+          method: POST
+          path: /event-payments/recipients/{organizationId}/{recipientId}/webhook
       - httpApi:
           method: GET
           path: /events/{id}/offers

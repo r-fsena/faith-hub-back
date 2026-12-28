@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-26",
+  "timezone": "America/Sao_Paulo",
+  "scope": "event_recipient_registry_phase_1_local",
+  "status": "LOCAL_VALIDATION_PASSED",
+  "branch": "feat/event-receiver-foundation-20261226",
+  "feature_flag": {
+    "key": "events.receiver_registry",
+    "default_enabled": false,
+    "applied_to_database": false,
+    "historical_event_commerce_migration_changed": false
+  },
+  "business_decisions": {
+    "platform_responsibility": "FAITH_HUBS",
+    "gateway_cost_bearer": "PLATFORM",
+    "commercial_fee_percentage": "NOT_SET_BY_THIS_IMPLEMENTATION",
+    "simulator_initial_values": "HYPOTHETICAL_ONLY"
+  },
+  "capabilities": {
+    "tenant_and_campus_scoped_registry": true,
+    "same_cnpj_bank_destination": true,
+    "masked_read_responses": true,
+    "encrypted_private_data": true,
+    "retained_previous_key_support": true,
+    "optimistic_revision": true,
+    "transactional_financial_audit": true,
+    "operator_attestation_on_create_and_update": true,
+    "operator_attestation_is_formal_provider_mandate": false,
+    "internal_statuses": ["DRAFT", "SUBMITTED"],
+    "provider_status": "NOT_PROVISIONED",
+    "payouts_enabled": false,
+    "local_economic_simulator": true,
+    "live_asaas_integration_implemented": false
+  },
+  "verification": {
+    "backend_typecheck": "PASS",
+    "backend_tests": {"pass": 452, "fail": 0},
+    "studio_build": "PASS",
+    "studio_event_creation_regressions": {"pass": 8, "fail": 0},
+    "studio_simulation_tests": {"pass": 3, "fail": 0},
+    "studio_browser": {
+      "status": "PASS",
+      "coverage": ["roles_and_flag", "load_retry", "create_and_masking", "single_submission", "internal_review", "revision_conflict", "tenant_and_campus_changes", "late_response_cancellation", "organization_wide_scope", "mobile_360px", "readable_buttons"],
+      "external_requests": 0,
+      "data": "SYNTHETIC_LOCAL_FIXTURE"
+    },
+    "pwa_build": "PASS",
+    "pwa_tests": {"pass": 53, "fail": 0},
+    "migration_plan": "PLAN_ONLY_PASS",
+    "mysql_integration": "NOT_RUN",
+    "asaas_authenticated_integration": "NOT_RUN"
+  },
+  "production_effects": {
+    "schema_applied": false,
+    "secrets_created_or_read": false,
+    "iam_applied": false,
+    "provider_accounts_provisioned": false,
+    "charges_created": false,
+    "transfers_requested": false,
+    "feature_flags_enabled": false,
+    "deploy_performed": false
+  }
+}
